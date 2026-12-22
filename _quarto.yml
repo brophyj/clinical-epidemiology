@@ -1,0 +1,65 @@
+project:
+  type: book
+  output-dir: _book
+  pre-render: Rscript purl_chapters.R   # writes each chapter's R code to code/
+  resources:
+    - code/
+    - data/
+
+execute:
+  freeze: auto        # chunks re-run only when a chapter changes
+  warning: false
+  message: false
+
+book:
+  title: "(Mostly) Clinical Epidemiology with R"
+  author: "James M. Brophy MD PhD"
+  date: last-modified
+  date-format: "MMMM D, YYYY"
+  search: true
+  chapters:
+    - index.qmd
+    - part: "Foundations"
+      chapters:
+        - 01-introduction.qmd
+        - 02-introduction-to-r.qmd
+        - 03-data-visualization.qmd
+    - part: "Measures and inference"
+      chapters:
+        - 04-measures-of-association.qmd
+        - 05-statistical-inference.qmd
+    - part: "Designs and causal inference"
+      chapters:
+        - 06-study-designs.qmd
+        - 07-causal-inference.qmd
+    - part: "Biases"
+      chapters:
+        - 08-confounding.qmd
+        - 09-selection-bias.qmd
+        - 10-misclassification.qmd
+    - references.qmd
+
+bibliography: references.bib
+csl: vancouver.csl
+link-citations: true
+
+format:
+  html:
+    theme:
+      light: [cosmo, ebook.scss]
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-copy: true
+    code-overflow: wrap
+    code-fold: show
+    code-summary: "Code"
+    code-tools:
+      source: false
+      toggle: true
+    fig-align: center
+    fig-cap-location: bottom
+    callout-icon: true
+    df-print: kable
+
+editor: source

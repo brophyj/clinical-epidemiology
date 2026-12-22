@@ -1,0 +1,78 @@
+# Preface {.unnumbered}
+
+## About the author {.unnumbered}
+
+[James (Jay) Brophy](https://www.brophyj.com/) is a full professor with a joint appointment in the Departments of Medicine and of Epidemiology and Biostatistics at [McGill University](https://www.mcgill.ca/), where he works as a clinical cardiologist at the [McGill University Health Centre](https://muhc.ca/) and does research in cardiovascular epidemiology. His research interests are eclectic and include clinical and outcomes research, pharmacoepidemiology, health technology assessment, and economic analyses.
+
+## Simple acknowledgment and request {.unnumbered}
+
+In writing this book, I was amazed at how much of this material I either never learned at all or didn't assimilate completely on my first, and occasionally second and third, efforts. Consequently, I'm sure there are imprecisions and outright errors that will need addressing.
+
+I would welcome all comments that may bring undoubtedly much needed clarifications, corrections, and improvements, including optimization of my `R` code. These may be addressed to me either by email (the address is on [my website](https://www.brophyj.com/)) or via [GitHub](https://github.com/brophyj). I should mention that any messages that begin "You ass\@\@\@\@ ...." will probably be ignored.
+
+## Who this book is for {.unnumbered}
+
+This is an intermediate book for graduate students in epidemiology, clinical residents, and anyone else who reads or produces clinical research. It will be easier to use if you have had one introductory course in epidemiology and one in statistics. You do not need any previous experience with Bayesian ideas, and you can learn the `R` you need as you go.
+
+## How this book is organised {.unnumbered}
+
+The book has ten chapters in four parts. Most chapters open with learning objectives and close with key points, and the examples come mainly from clinical medicine. More about the content is in @sec-outline.
+
+| Part | Chapter | R script |
+|:----------------|:----------------------|:-----------------------|
+| Foundations | @sec-intro | [Download](code/01-introduction.R){style="white-space:nowrap"} |
+| | @sec-soft | [Download](code/02-introduction-to-r.R){style="white-space:nowrap"} |
+| | @sec-vis | [Download](code/03-data-visualization.R){style="white-space:nowrap"} |
+| Measures and inference | @sec-meas | [Download](code/04-measures-of-association.R){style="white-space:nowrap"} |
+| | @sec-infer | [Download](code/05-statistical-inference.R){style="white-space:nowrap"} |
+| Designs and causal inference | @sec-design | [Download](code/06-study-designs.R){style="white-space:nowrap"} |
+| | @sec-causal | [Download](code/07-causal-inference.R){style="white-space:nowrap"} |
+| Biases | @sec-confounding | [Download](code/08-confounding.R){style="white-space:nowrap"} |
+| | @sec-selection | [Download](code/09-selection-bias.R){style="white-space:nowrap"} |
+| | @sec-mis | [Download](code/10-misclassification.R){style="white-space:nowrap"} |
+
+: The chapters and their code. {#tbl-preface-chapters tbl-colwidths="[30,30,40]"}
+
+Systematic reviews and meta-analysis are not covered here. They are the subject of my other book, [Knowledge Synthesis in Health Research](https://brophyj.com/knowledge-synthesis/) [@KnowledgeSynthesis].
+
+## How to use the code {.unnumbered}
+
+The code is part of the text and is shown where it is used. Before each block of code the text says what goes in and what comes out, and after it the text explains the result. If you are not interested in the code, you can skip it and still follow the argument. Choose **Hide All Code** in the **</> Code** menu at the top right of a chapter, or click on the word **Code** above a single block.
+
+If you want to run the code, you can copy a block with the button in its corner, or take the whole chapter as one `R` script from the last column of @tbl-preface-chapters. Chapters 2, 3, 4 and 8 also read data files. The easiest way is to download [one zip file with all the scripts and data](code/clinical_epi_files.zip).
+
+1. Unzip the file.
+2. In RStudio, choose Open Project in the File menu, and select `clinical_epi.Rproj` in the unzipped folder. The scripts will then find the `data` folder.
+3. Open the script of a chapter, install the packages listed at its start if you don't have them, and run it.
+
+In the RStudio console the tables appear as plain text with vertical bars and dashes. This is normal, and the content is the same as in the book.
+
+## Software {.unnumbered}
+
+All the analyses use [R](https://www.r-project.org), which is free. [RStudio](https://docs.posit.co/ide/user/download.html) is a convenient way to work with it, and the book itself is written with [Quarto](https://quarto.org). @sec-soft introduces `R`, and each chapter begins with the list of the packages it needs. The main ones are in @tbl-preface-packages.
+
+| Purpose | Packages |
+|:-------------------------------|:------------------------------------------|
+| Data handling, tables and figures | `dplyr`, `tidyr`, `ggplot2`, `patchwork`, `knitr` |
+| Measures of association | `epiR`, `epibasix`, `survival` |
+| Causal diagrams | `dagitty`, `ggdag` |
+| Confounding | `ipw`, `sandwich`, `EValue` |
+| Misclassification | `episensr` |
+
+: Main R packages used in this book. {#tbl-preface-packages tbl-colwidths="[40,60]"}
+
+## What has changed since 2021 {.unnumbered}
+
+The first version of this book dates from 2021 and was planned as several volumes. For this 2026 version the chapters have been brought together in one volume, and the numbers, references and links have been checked against their sources wherever possible. Several errors were corrected, some of which changed a number or a conclusion. The code was updated and many figures were redrawn. The order of the topics, most of the examples and the opinions are those of 2021.
+
+This revision was made with the help of an AI model (Claude, from Anthropic), which checked the calculations and the sources, improved much of the code and proposed corrections to the text. I am responsible for the final content and for any errors that remain.
+
+## How to cite this book {.unnumbered}
+
+::: {.callout-note appearance="simple"}
+Brophy JM. *(Mostly) Clinical Epidemiology with R*. Version 2026.1. Montreal: McGill University; 2026. Available from <https://brophyj.com/clinical-epidemiology/>. Source code: <https://github.com/brophyj/clinical-epidemiology>.
+:::
+
+## Licence {.unnumbered}
+
+[CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) for the text, with code under the MIT licence. Data and images from other sources keep their own terms, as credited in the text.

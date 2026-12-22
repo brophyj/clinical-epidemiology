@@ -1,0 +1,610 @@
+# Introduction to statistical software - R {#sec-soft}
+
+```{r}
+#| label: setup-soft
+#| include: false
+source("_common.R")        # book-wide figure size and theme only
+```
+
+::: {.callout-note}
+## Learning objectives
+By the end of this chapter you should be able to
+
+- explain why code is preferred to point and click software for research
+- install `R`, RStudio and the packages of this book, and find help
+- recognize the main data structures of `R`, above all the data frame
+- read a data file and find missing values that are hidden behind a number
+- create variables, select rows and columns, and summarize data by group
+- read the code of the later chapters, including the pipe, functions and formulas.
+:::
+
+### Getting started {.unnumbered}
+
+1. Install `R` from [CRAN](https://cran.r-project.org/). On a Mac choose the file for your chip, Apple silicon or Intel (see the Apple menu, About This Mac).
+2. Install [RStudio Desktop](https://docs.posit.co/ide/user/), which is free, and open it.
+3. Download [all the scripts and data of this book](code/clinical_epi_files.zip) and unzip the file.
+4. In RStudio choose File, Open Project, and select `clinical_epi.Rproj` in the unzipped folder.
+5. Choose File, New File, R Script. A script is a text file with code. Paste some code, put the cursor on a line and press Cmd + Return (Ctrl + Enter on Windows). The result appears in the Console, or under Plots.
+6. Run the installation code of @sec-soft-packages once.
+
+When using RStudio, it is generally most helpful to begin by creating a `New Project` from the `File` drop down menu. As you will soon appreciate this definitely has file management advantages.
+
+### R packages required for this chapter {.unnumbered}
+
+A package is an add-on to `R`. It is installed once and loaded with `library()` in every new session. Run this chunk (a block of code) first, the others assume that these packages are loaded. The text after a `#` is a comment, which `R` ignores.
+
+```{r}
+#| label: packages-soft
+#| message: false
+library(tidyverse)   # dplyr, tidyr, ggplot2, purrr and others
+library(broom)       # tidy(), regression results as a table
+library(knitr)       # kable() tables
+```
+
+Loading the tidyverse prints a list of packages and some "Conflicts", such as `dplyr::filter() masks stats::filter()`. This is normal. A real failure begins with the word "Error".
+
+"Why should I bother learning to code?" Maarten van Smeden answered this question with ten reasons in a [Twitter post](https://twitter.com/MaartenvSmeden/status/995791001825431552). In my words, they are
+
+1. your analysis can be repeated, by you and by others
+2. new or tailor-made statistical methods are easy to add
+3. you can learn from the code of others, and they from yours
+4. it is a skill that helps your career
+5. you will plot your data, and so understand them better
+6. no more errors from copying and pasting results
+7. you get exactly the output that you want
+8. you can build interactive graphs and web applications that help others find and understand your work
+9. discussions with a statistician become easier
+10. it can be fun, and it is satisfying when it works.
+
+In summary, coding has the attributes of flexibility, transparency, and reproducibility which should enhance overall research quality.
+
+## Statistical software - R {#sec-soft-r}
+
+The most important element in clinical epidemiology is NOT which statistical software is chosen but rather an in-depth understanding of the basic epidemiologic and statistical concepts. Having said that, there are many advantages for `R`. As early as 2009 the [New York Times](https://www.nytimes.com/2009/01/07/technology/business-computing/07program.html) described it as becoming the lingua franca (common language) of data analysts.
+
+::: {.callout-note}
+## Why `R`?
+- It is a free and open source software environment for statistical computing and graphics.
+- Open source indicates that the original source code is freely available, and may be redistributed and modified.
+- This allows and encourages researchers to modify, extend, and develop additions to the base program.
+- These additions are referred to as packages.
+- The use of scripts, R Markdown and Quarto encourages reproducible research.
+- An active online community facilitates formal courses and the sharing of solutions to coding queries.
+- [RStudio](https://docs.posit.co/ide/user/), an integrated development environment (IDE), greatly facilitates the `R` experience.
+- With Quarto or R Markdown you can easily create, reproduce and share your work as html or pdf files.
+:::
+
+This book is not intended to be a first line resource for learning `R`, as there are many excellent online learning resources. It should be noted that there are at least 2 flavours of `R`, 1) standard base `R` and 2) the [tidyverse version](https://www.tidyverse.org), a collection of `R` packages designed with a common philosophy, grammar, and data structures especially useful for data science.
+
+Two free books are good places to start. [R for Data Science](https://r4ds.hadley.nz) teaches the tidyverse from the beginning, and [The Epidemiologist R Handbook](https://www.epirhandbook.com/en/) has epidemiologic examples. After acquiring the basics, many questions are answered with the help of [Stack Overflow](https://stackoverflow.com/questions/tagged/r) or good old [Google](https://www.google.com), using "r type your question".
+
+::: {.callout-note collapse="true"}
+## More learning and help resources
+- The definitive online resource is the Comprehensive R Archive Network ([CRAN](https://cran.r-project.org/)), which has a number of manuals online, such as [An Introduction to R](https://cran.r-project.org/doc/manuals/R-intro.html).
+- Tom Short's condensed `R` [reference card](https://cran.r-project.org/doc/contrib/Short-refcard.pdf) lists base `R` functions on four pages.
+- The [swirl](https://swirlstats.com/) tutorial teaches `R` programming and data science interactively. Install it with `install.packages("swirl")`, load it with `library(swirl)`, and start it with `swirl()`.
+- Helpful cheat sheets can be found at the [Posit website](https://opensource.posit.co/resources/cheatsheets/). Posit is the company that makes RStudio, and was itself called RStudio until 2022.
+- [UCLA](https://stats.oarc.ucla.edu/r/) has worked data analysis examples.
+- [Quick-R](https://www.datacamp.com/doc/r/category/r-documentation) has short pages on common tasks.
+- [R-bloggers](https://www.r-bloggers.com) is a daily compilation of `R` blogs from all over the internet.
+- [Advanced R](https://adv-r.hadley.nz), second edition, is for later.
+:::
+
+Artificial intelligence (AI) tools can now write much of this code for you. They also write code that runs without an error and gives a wrong answer, so being able to read code critically matters as much as ever.
+
+Within the `R` environment, type a question mark and the name of a function to open its help page, for example `?epi.2by2` after `library(epiR)`. RStudio also has a Help pane.
+
+::: {.callout-note collapse="true"}
+## Other ways to find help within R
+- `help("epi.2by2")` is the same as `?epi.2by2`.
+- `example("epi.2by2")` runs the examples on the help page.
+- `help.search("epi.2by2")`, or `??epi.2by2`, searches all the installed packages.
+- `RSiteSearch("epi.2by2")` searches online.
+:::
+
+### Packages {#sec-soft-packages}
+
+The capabilities of base `R` are greatly extended using "packages". These are distributed over the internet via [CRAN](https://cran.r-project.org/) and can be downloaded directly during an `R` session by typing the command `install.packages("package.name")`. Alternatively this can be done via the Packages pane of RStudio, which also provides a directory of all installed packages.
+
+In the spring of 2010 there were about [2,400 packages](https://github.com/cran/Ecdat), and by the end of 2025 [almost 23,000](https://journal.r-project.org/news/RJ-2025-4-cran/). This rapid growth of these important resources is one of the prime reasons for the ever increasing popularity of `R`. Of course, there is also a chicken and egg argument that sees the increasing popularity of `R` as a reason why more people are contributing packages.
+
+For epidemiologists some of the standard epidemiology packages include `epiR`, `epibasix`, `epitools`, and `Epi`, but there are many others, including some that are ultra specialized. CRAN keeps a commented list of more than 100 of them, the [Epidemiology Task View](https://cran.r-project.org/web/views/Epidemiology.html). @tbl-soft-epi, in the box below, gives a short selection.
+
+::: {.callout-note collapse="true"}
+## A selection of epidemiology packages
+| Package | What it is useful for | Used in |
+|:--------|:----------------------|:--------|
+| `epiR` | Measures of association, diagnostic tests, sample size | @sec-meas, @sec-design, @sec-confounding, @sec-mis |
+| `epitools` | Measures of association, age standardization | @sec-meas (optional) |
+| `epibasix` | Elementary functions for 2 × 2 tables | @sec-meas |
+| `Epi` | Follow-up (cohort) data, rates and multistate models | |
+| `survival` | Survival analysis, such as Kaplan-Meier curves and the Cox model | @sec-meas |
+| `dagitty`, `ggdag` | Analysis and drawing of causal diagrams | @sec-causal, @sec-confounding, @sec-selection |
+| `EValue` | Sensitivity to unmeasured confounding | @sec-confounding |
+| `episensr` | Quantitative bias analysis | @sec-mis |
+| `EpiEstim` | Reproduction number of an epidemic over time | |
+
+: Some useful packages for epidemiology. An empty cell means that the package is not used in this book. {#tbl-soft-epi tbl-colwidths="[22,48,30]"}
+:::
+
+The next chunk installs all the packages that are used in this book. It takes several minutes and is needed only once. The packages on the last lines can be skipped. If a package has left CRAN in the meantime, `R` warns you and installs the others.
+
+```{r}
+#| label: install-soft
+#| eval: false
+install.packages(c(
+  # data, tables and graphs
+  "tidyverse", "knitr", "rmarkdown", "broom", "patchwork", "scales",
+  "readxl", "haven", "psych",
+  # epidemiology and statistics
+  "epiR", "epibasix", "survival", "sandwich",
+  # causes and biases
+  "dagitty", "ggdag", "lavaan", "ipw", "EValue", "episensr",
+  # maps and data sets
+  "maps", "sf", "terra", "MASS", "dslabs", "HistData", "gapminder"))
+
+# optional graphs of the next chapter, can be skipped
+install.packages(c("gganimate", "gifski", "leaflet"))
+
+# used for one comparison in the chapter on measures of association, can be skipped
+install.packages("epitools")
+```
+
+## R - Common data and variable manipulations {#sec-soft-data}
+
+`R` is a programming language based on the concept of objects. The arrow `<-` gives a name to an object, so `x <- 3` stores the number 3 under the name `x`, and typing `x` then shows it. A **function** does something with an object. What we give it inside the parentheses are its **arguments**, as in `head(x, n = 3)`. Keep @tbl-soft-symbols open in another tab, it explains the symbols.
+
+The simplest object is a vector, a series of values of the same type. The types are numbers with decimals (`double`), whole numbers (`integer`), text (`character`) and `TRUE` or `FALSE` (`logical`). The function `c()` combines values into a vector, and `NA` (not available) is a missing value. The other data structures are ways of organizing vectors, and the main ones are in @tbl-soft-structures. There is also the matrix, with rows and columns but only one type of values, and the array, which can have more than two dimensions.
+
+| Structure | What it holds | Created with |
+|:----------|:--------------|:-------------|
+| Vector | Values of one type | `c()` |
+| Factor | Categories, stored as integers with text labels (levels) | `factor()` |
+| List | Any objects, of any type and length | `list()` |
+| Data frame | Rows and columns, with one type in each column | `data.frame()` |
+| Tibble | The tidyverse version of a data frame | `tibble()` |
+
+: The main data structures of `R`. {#tbl-soft-structures tbl-colwidths="[20,55,25]"}
+
+A data frame is a special list, in which each element is a vector (a column) and all have the same length. Each column is a variable and each row an observation, often a patient. Data frames are the most common data structure used in epidemiology analyses.
+
+Here are some common data manipulations in `R` that represent the minimal knowledge that the reader may like to have to easily follow the code in later chapters.
+
+### Creating a data frame {#sec-soft-create}
+
+The next chunk creates a simple data frame with the identification number, age and gender of 4 invented people. The function `print()` shows it (typing the name alone does the same), and the function `str()` shows its structure.
+
+```{r}
+#| label: create-soft
+# creation of a simple data frame (dat), one vector for each column
+dat <- data.frame(id = 1:4,
+                  Age = c(21, 15, 14, 18),
+                  Gender = c("M", "F", "F", "M"))
+print(dat)
+str(dat)
+```
+
+The numbers at the left of the first output are the row numbers. The second output gives the type of each variable, whole numbers (`int`), numbers with decimals (`num`) and text (`chr`). The code `1:4` means the numbers from 1 to 4.
+
+The dollar sign takes one column, so `dat$Age` is the vector of the four ages. Square brackets take `[rows, columns]`, so `dat[1, "Age"]` is `r dat[1, "Age"]`, the age in the first row. An empty place means "all", so `dat[1, ]` is the whole first row. With a tibble use `dat$Age[1]`, because `[1, "Age"]` returns a tibble with one cell.
+
+### Reading a data file {#sec-soft-read}
+
+::: {.callout-note}
+## The data used in this chapter
+The file `pima_db.csv` holds measurements on `r nrow(read.csv("data/pima_db.csv"))` women aged at least 21. They took part in a long study of diabetes by the National Institute of Diabetes and Digestive and Kidney Diseases (NIDDK) in the Gila River Indian Community, near Phoenix, Arizona. The data were used in 1988 to test whether an early neural network could forecast the onset of diabetes [@SmithPima1988], and were given to a public archive for machine learning in 1990 ([original description](https://www2.stat.duke.edu/courses/Fall00/sta290/datasets/pima.info)).
+
+The data set is known as "Pima Indians diabetes", the name given by science. The people call themselves Akimel O'odham. The historian Joanna Radin describes how their data became a standard exercise for computer scientists, far from the community and from the purpose for which they were collected [@Radin2017]. We use the data only to practise `R`. How the women were chosen is only partly described, so nothing here should be generalized to other women, or to this community today.
+
+:::
+
+::: {.callout-note collapse="true"}
+## What each variable means
+- `Pregnancies` is the number of pregnancies.
+- `Glucose` is the plasma glucose, 2 hours into an oral glucose tolerance test (the original description gives no unit, the values correspond to mg/dL).
+- `BloodPressure` is the diastolic blood pressure (mm Hg).
+- `SkinThickness` is the triceps skin fold thickness (mm).
+- `Insulin` is the 2-hour serum insulin (µU/mL).
+- `BMI` is the body mass index (kg/m^2^).
+- `DiabetesPedigreeFunction` is a score for diabetes in the family.
+- `Age` is in years.
+- `Outcome` is 1 if the woman tested positive for diabetes and 0 if not.
+:::
+
+The file is in the folder `data` that you downloaded. You can also [download it alone](data/pima_db.csv) and save it in a folder called `data` inside your project. The message "cannot open file" means that `R` did not find it there. The next chunk reads the file and shows the first 3 rows (without one long column). The function `read.csv()` takes the location of a file with values separated by commas and returns a data frame. The function `kable()` takes a data frame and prints it as a table. In the Console the table is made of bars and dashes. It becomes a real table in a finished document (@sec-soft-rstudio).
+
+```{r}
+#| label: tbl-soft-read
+#| tbl-cap: "The first 3 of the 768 rows of the diabetes data, as they are in the file, without the column DiabetesPedigreeFunction."
+dat1_raw <- read.csv("data/pima_db.csv")
+# head() returns the first n rows, [, -7] leaves out column 7
+head(dat1_raw[, -7], n = 3) |> kable()
+```
+
+Every row of @tbl-soft-read is one woman. The symbol `|>` is the **pipe**. It takes what is on its left and gives it to the function on its right, so `x |> kable()` is the same as `kable(x)`. Read it as "and then". The pipe `|>` has been a part of `R` since version 4.1. In older code you will see `%>%`, the pipe of the tidyverse, which does the same in most cases.
+
+Use `readxl::read_excel()` for Excel, and `haven::read_sas()`, `haven::read_dta()` and `haven::read_sav()` for SAS, Stata and SPSS. The two colons mean "the function with this name from this package".
+
+### Missing values hidden behind a zero {#sec-soft-missing}
+
+Always look at the data before using them. Some values in @tbl-soft-read are 0. The next chunk counts the zeros in the 8 measurements. Two equal signs, `==`, ask whether two things are equal, so `dat1_raw == 0` is a table of `TRUE` and `FALSE`.
+
+```{r}
+#| label: tbl-soft-zeros
+#| tbl-cap: "Number of women with the value 0 in each variable, among all 768 women in the file."
+# TRUE counts as 1, so the sum of each column is the number of zeros
+zeros <- colSums(dat1_raw == 0)
+data.frame(Variable = names(zeros),
+           Zeros = zeros,
+           Percent = 100 * zeros / nrow(dat1_raw)) |>
+  filter(Variable != "Outcome") |>      # all rows except Outcome
+  kable(digits = 1, row.names = FALSE,
+        col.names = c("Variable", "Number of zeros", "% of women"))
+```
+
+Zero pregnancies is a perfectly good value. But nobody alive has a BMI or a glucose of 0. A diastolic pressure is very rarely recorded as 0, and not in 35 of 768 women. In @tbl-soft-zeros the zeros in `Glucose`, `BloodPressure`, `SkinThickness`, `Insulin` and `BMI` are therefore **missing values** that were entered as a number. The original description says that there are no missing values, but a [corrected copy](https://search.r-project.org/CRAN/refmans/mlbench/html/PimaIndiansDiabetes.html) of the data treats these zeros as missing. `R` cannot know this.
+
+The next chunk replaces these zeros by `NA` and compares the means. The function `mutate()` creates or changes columns, and `na_if(x, 0)` replaces every 0 by `NA`. The function `mean()` returns `NA` when a value is missing, unless we add `na.rm = TRUE` (remove the `NA`).
+
+```{r}
+#| label: tbl-soft-missing
+#| tbl-cap: "Means of two variables when the zeros are treated as real values, and when they are treated as missing."
+dat1 <- dat1_raw |>
+  mutate(Glucose       = na_if(Glucose, 0),
+         BloodPressure = na_if(BloodPressure, 0),
+         SkinThickness = na_if(SkinThickness, 0),
+         Insulin       = na_if(Insulin, 0),
+         BMI           = na_if(BMI, 0))
+
+data.frame(Variable  = c("Glucose", "Insulin"),
+           Zero_kept = c(mean(dat1_raw$Glucose),
+                         mean(dat1_raw$Insulin)),
+           Zero_NA   = c(mean(dat1$Glucose, na.rm = TRUE),
+                         mean(dat1$Insulin, na.rm = TRUE))) |>
+  kable(digits = 1,
+        col.names = c("Variable", "Mean, zeros kept", "Mean, zeros as missing"))
+```
+
+With only 5 missing values the mean glucose hardly changes in @tbl-soft-missing. For insulin, missing in almost half of the women, the mean nearly doubles. The corrected data are in `dat1`, which is used from here on. Setting the values to `NA` is honest but does not solve the problem. If the women without a measurement differ from the others, an analysis of the others alone can be biased (@sec-selection).
+
+### Creating a new variable {#sec-soft-variable}
+
+We now divide the women in two groups by glucose, using a cutoff of 120. This number only illustrates the code, it is not a diagnostic threshold. `Glucose_hi` is 1 above 120 and 0 for 120 or lower. `Age_old` is 1 if a woman is older than 50 and 0 otherwise. The function `ifelse()` takes a condition, the value to return if it is true, and the value to return if it is false. If the condition is unknown, it returns `NA`.
+
+To choose the rows of the table, `which()` returns the numbers of the rows where a condition is `TRUE`, and `is.na()` is `TRUE` where a value is missing.
+
+```{r}
+#| label: tbl-soft-newvar
+#| tbl-cap: "The new variables in the first 3 women, 2 of the 5 women without a glucose, and the first 2 women older than 50."
+dat1 <- dat1 |>
+  mutate(Glucose_hi = ifelse(Glucose > 120, 1, 0),
+         Age_old    = ifelse(Age > 50, 1, 0))
+
+rows <- c(1:3, which(is.na(dat1$Glucose))[1:2], which(dat1$Age > 50)[1:2])
+columns <- c("Glucose", "Age", "Outcome", "Glucose_hi", "Age_old")
+dat1[rows, columns] |> kable(col.names = c("Row", columns))
+```
+
+In @tbl-soft-newvar `Glucose_hi` is `NA` when the glucose is missing, and `Age_old` is 1 only in the last two rows.
+
+::: {.callout-note collapse="true"}
+## Creating the variable in base R
+The column starts empty and is then filled for the rows that satisfy a condition. Read the fourth line as "in the rows where glucose is above 120, put 1 in the column `Glucose_hi`".
+
+```{r}
+#| label: base-newvar-soft
+base1 <- dat1_raw
+base1$Glucose[base1$Glucose == 0] <- NA
+base1$Glucose_hi <- NA
+base1[which(base1$Glucose > 120), "Glucose_hi"] <- 1
+base1[which(base1$Glucose <= 120), "Glucose_hi"] <- 0
+identical(base1$Glucose_hi, dat1$Glucose_hi)    # TRUE if the two are the same
+```
+:::
+
+::: {.callout-important}
+## What would have happened without looking at the data
+In the file, the 5 missing values are zeros, and 0 is lower than 120. The original data would have put these 5 women in the low glucose group, without any warning.
+
+```{r}
+#| label: count-low-soft
+table(dat1_raw$Glucose <= 120)
+```
+
+The low group (`TRUE`) would have had `r sum(dat1_raw$Glucose <= 120)` women, instead of `r sum(dat1$Glucose <= 120, na.rm = TRUE)`. Here the error is small. With insulin and a cutoff of 100, all `r sum(dat1_raw$Insulin == 0)` women without a measurement would have been called "low". Code that runs is not the same as code that is right.
+:::
+
+### Selecting columns and rows {#sec-soft-subset}
+
+The function `filter()` keeps the rows that satisfy a condition, and `select()` keeps the columns that we name. Below we want the women with more than 2 pregnancies **and** a high glucose. Note the need for two equal signs, `==`, when testing for equality, and the `&` for "and" (`|` is "or").
+
+```{r}
+#| label: tbl-soft-filter
+#| tbl-cap: "Women with more than 2 pregnancies and a glucose above 120, first 3 rows and six columns."
+sub1 <- dat1 |> filter(Pregnancies > 2 & Glucose_hi == 1)
+sub1 |>
+  select(Pregnancies, Glucose, BMI, Age, Outcome, Glucose_hi) |>
+  head(n = 3) |>
+  kable()
+```
+
+```{r}
+#| label: count-soft
+nrow(sub1)      # counts the rows
+```
+
+There are `r nrow(sub1)` such women, and @tbl-soft-filter shows the first 3. The women whose glucose is missing are left out, without a message. If you load a package that also has a function called `select()`, as `MASS` does, `R` may use the wrong one. Writing `dplyr::select()` solves this.
+
+::: {.callout-note collapse="true"}
+## Selecting in base R
+The function `subset()` selects rows and columns. Square brackets do the same. Without `which()` they would add rows full of `NA` for the women whose glucose is missing.
+
+```{r}
+#| label: base-subset-soft
+sub2 <- subset(dat1, subset = Pregnancies > 2 & Glucose_hi == 1,
+               select = c(Pregnancies, Glucose))
+sub3 <- dat1[which(dat1$Pregnancies > 2 & dat1$Glucose_hi == 1),
+             c("Pregnancies", "Glucose")]
+c(nrow(sub2), nrow(sub3))      # number of rows found by each method
+```
+:::
+
+### Basic data descriptions {#sec-soft-describe}
+
+The function `summary()` describes each column of a data frame. Here is its output for three columns.
+
+```{r}
+#| label: summary-soft
+# Base R
+summary(dat1[, c("Glucose", "Insulin", "Outcome")])
+```
+
+The quartiles (`Qu.`) are the values below which 25% and 75% of the women lie. The last line counts the missing values. `Outcome` is 0 or 1, so its mean is the proportion of women with diabetes, `r sprintf("%.1f%%", 100 * mean(dat1$Outcome))`.
+
+::: {.callout-note collapse="true"}
+## Another description, with the psych package
+The function `describe()` in the `psych` package takes a data frame and returns one row per variable. @tbl-soft-describe shows a few of its statistics.
+
+```{r}
+#| label: tbl-soft-describe
+#| tbl-cap: "Description of the 8 measurements with the psych package. SD is the standard deviation."
+dat1 |>
+  select(Pregnancies:Age) |>      # all the columns from Pregnancies to Age
+  psych::describe() |>
+  as.data.frame() |>              # makes it an ordinary data frame
+  select(n, mean, sd, median, min, max) |>
+  kable(digits = 1,
+        col.names = c("Variable", "Women with a value", "Mean", "SD",
+                      "Median", "Minimum", "Maximum"))
+```
+:::
+
+## The code of the later chapters {#sec-soft-later}
+
+The later chapters use a few more tools again and again. You don't need to remember them, but come back here when a piece of code is unclear.
+
+### Summaries by group {#sec-soft-groups}
+
+The next chunk returns the number of women and the percentage with diabetes in each group of glucose. The function `factor()` turns the values (`levels`) into categories with `labels`. Then `group_by()` marks the groups, and `summarise()` returns one row per group, where `n()` counts the rows and `sum()` adds up the 0 and 1 of `Outcome`.
+
+```{r}
+#| label: tbl-soft-groups
+#| tbl-cap: "Diabetes by level of glucose in the 768 women."
+dat3 <- dat1 |>
+  mutate(Glucose_group = factor(Glucose_hi, levels = c(0, 1),
+                                labels = c("120 or lower", "Above 120")))
+by_glucose <- dat3 |>
+  group_by(Glucose_group) |>
+  summarise(Women = n(), Diabetes = sum(Outcome)) |>
+  mutate(Percent = 100 * Diabetes / Women)
+
+by_glucose |>
+  kable(digits = 1,
+        col.names = c("Glucose", "Women", "With diabetes", "% with diabetes"))
+```
+
+In @tbl-soft-groups, `r sprintf("%.1f%%", by_glucose$Percent[2])` of the women with a high glucose have diabetes, against `r sprintf("%.1f%%", by_glucose$Percent[1])` of those with a low glucose. Some chapters write `summarise(..., .by = Glucose_group)`, which does the same as `group_by()` in one step.
+
+### Long and wide data, and a first graph {#sec-soft-long}
+
+A graph often needs the data in a **long** form, with all values in one column and the name of the variable in another. The function `pivot_longer()` takes the columns to stack and the names of the two new columns. The function `pivot_wider()` does the reverse.
+
+Graphs are made with `ggplot2`, which is explained in @sec-vis-gapminder. A graph is built in layers that are joined by a `+`. The function `ggplot()` takes the data, `aes()` says which variable goes where, and a function that starts with `geom_` draws. The next chunk draws a histogram of glucose and one of BMI from the original data.
+
+```{r}
+#| label: fig-soft-hist
+#| fig-cap: "Body mass index (BMI) and glucose in the original file, before the correction. The isolated orange bars at 0 are the missing values (11 for BMI and 5 for glucose)."
+#| fig-alt: "Two histograms. BMI has one hump from about 18 to 67, and glucose a wider one from about 45 to 200. In each there is a small orange bar at 0, far from the other values."
+#| fig-width: 8
+#| fig-height: 3.6
+dat1_raw |>
+  select(Glucose, BMI) |>
+  pivot_longer(c(Glucose, BMI), names_to = "Variable", values_to = "Value") |>
+  ggplot(aes(x = Value, fill = Value == 0)) +   # the colour marks the zeros
+  geom_histogram(bins = 40, colour = "white") +
+  facet_wrap(~ Variable, scales = "free") +     # one panel per variable
+  scale_fill_manual(values = c("#0072B2", "#D55E00"),   # blue and orange
+                    guide = "none") +                   # no legend
+  labs(x = "Value in the file", y = "Number of women")
+```
+
+@fig-soft-hist shows at a glance what we found by counting zeros, a good reason to plot the data first.
+
+### Writing and repeating a function {#sec-soft-functions}
+
+When the same calculation is needed several times, we write our own function. `function(x) { }` creates one. The parentheses hold its arguments, and the last line is what it returns. A value after `=`, as in `function(x, digits = 1)`, is a default that is used when nothing else is given. The function below returns the percentage of missing values in a vector, and `sapply()` applies it to each column.
+
+```{r}
+#| label: function-soft
+# percent_missing() takes a vector and returns the % of missing values
+percent_missing <- function(x) {
+  100 * mean(is.na(x))
+}
+
+dat1 |>
+  select(Glucose, BloodPressure, SkinThickness, Insulin, BMI) |>
+  sapply(percent_missing) |>   # the name only, sapply() calls the function
+  round(1)                     # one decimal
+```
+
+These are the percentages of @tbl-soft-zeros, as they should be. Open the box below when you meet a function that is not explained here.
+
+::: {.callout-note collapse="true"}
+## Other functions of the later chapters
+@tbl-soft-other gives the purpose and an example of each.
+
+| Function | Purpose | Example |
+|:---------|:--------|:--------|
+| `seq()`, `rep()` | A sequence, repeated values | `seq(0, 10, by = 2)`, `rep("a", 3)` |
+| `arrange()` | Sorts the rows | `dat1 |> arrange(Age)` |
+| `bind_rows()` | Stacks data frames | `bind_rows(sub1, dat1)` |
+| `tribble()` | A tibble typed row by row | `tribble(~a, ~b, 1, 2)` |
+| `list()` | Joins objects of any kind | `list(1:3, "text")` |
+| `if`, `else` | Runs one of two pieces of code | `if (x > 1) "yes" else "no"` |
+| `case_when()` | An `ifelse()` with several conditions | `case_when(Age > 50 ~ "old", Age <= 50 ~ "young")` |
+| `across()` | Applies a function to several columns | `summarise(dat1, across(c(Age, BMI), max))` |
+| `expand_grid()` | All combinations of values | `expand_grid(a = 1:2, b = 1:3)` |
+| `sprintf()` | Text with a fixed number of decimals | `sprintf("%.2f", 3.14159)` gives "`r sprintf("%.2f", 3.14159)`" |
+| `paste0()` | Joins numbers and text | `paste0(29.6, "%")` |
+| `map()` | As `sapply()`, but always returns a list, where `sapply()` returns a vector when it can | `map(dat1, mean)` |
+| `\(x)` | Short form of `function(x)` | `sapply(1:3, \(x) x + 1)` |
+| `lm()` | Linear regression | `lm(BMI ~ Age, data = dat1)` |
+| `annotate()` | Adds text to a graph | `annotate("text", x = 1, y = 2, label = "A")` |
+
+: Other functions of the later chapters. {#tbl-soft-other tbl-colwidths="[20,36,44]"}
+:::
+
+### Formulas and regression models {#sec-soft-formula}
+
+Regression models are written with a formula, `outcome ~ predictor`. Read the symbol `~` as "as a function of". Several predictors are joined by a `+`. For example, `glm(Outcome ~ Age + BMI, family = binomial, data = dat1)` fits a logistic regression. The function `tidy()` in the `broom` package turns the result of a model into a data frame. The models are explained in @sec-confounding. Note that `glm()` silently leaves out the patients with a missing value.
+
+::: {.callout-note collapse="true"}
+## An example with glm() and tidy()
+The next chunk compares the odds of diabetes between the two groups of glucose. In a logistic regression the exponential of a coefficient is an odds ratio, which is explained in @sec-meas.
+
+```{r}
+#| label: tbl-soft-glm
+#| tbl-cap: "Logistic regression of diabetes on glucose group, in the 763 women with a glucose measurement. CI is the confidence interval."
+model <- glm(Outcome ~ Glucose_group, family = binomial, data = dat3)
+# exponentiate = TRUE turns the coefficients into odds ratios
+or_glucose <- tidy(model, exponentiate = TRUE, conf.int = TRUE) |>
+  filter(term != "(Intercept)")
+or_glucose |>            # transmute() is mutate() that keeps only the new columns
+  transmute(Comparison = "Glucose above 120 versus 120 or lower",
+            `Odds ratio` = sprintf("%.2f", estimate),
+            `95% CI` = sprintf("%.2f to %.2f", conf.low, conf.high)) |>
+  kable(align = "lrr")
+```
+
+The odds of diabetes are about 6 times as high in the women with a high glucose (@tbl-soft-glm). We can check this by hand. With the numbers of @tbl-soft-groups the odds are `r by_glucose$Diabetes[2]` / `r by_glucose$Women[2] - by_glucose$Diabetes[2]` with a high glucose and `r by_glucose$Diabetes[1]` / `r by_glucose$Women[1] - by_glucose$Diabetes[1]` with a low glucose. Their ratio is (`r by_glucose$Diabetes[2]` × `r by_glucose$Women[1] - by_glucose$Diabetes[1]`) / (`r by_glucose$Women[2] - by_glucose$Diabetes[2]` × `r by_glucose$Diabetes[1]`) = `r sprintf("%.2f", (by_glucose$Diabetes[2] * (by_glucose$Women[1] - by_glucose$Diabetes[1])) / ((by_glucose$Women[2] - by_glucose$Diabetes[2]) * by_glucose$Diabetes[1]))`. The usual CI from the standard error, `r with(by_glucose, { a <- Diabetes[2]; b <- Women[2] - a; c1 <- Diabetes[1]; d <- Women[1] - c1; sprintf("%.2f to %.2f", exp(log(a * d / (b * c1)) - qnorm(0.975) * sqrt(1/a + 1/b + 1/c1 + 1/d)), exp(log(a * d / (b * c1)) + qnorm(0.975) * sqrt(1/a + 1/b + 1/c1 + 1/d))) })`, differs slightly from @tbl-soft-glm because `tidy()` gives an interval calculated from the likelihood.
+:::
+
+### Random numbers that can be repeated {#sec-soft-random}
+
+Several chapters simulate data. `R` then draws random numbers, and `set.seed()` fixes the starting point so that everyone obtains the same ones. Any number will do. The function `rbinom()` below simulates 5 experiments (`n`) of 10 tosses (`size`) of a fair coin (`prob`), and returns the number of heads in each.
+
+```{r}
+#| label: seed-soft
+set.seed(629)
+rbinom(n = 5, size = 10, prob = 0.5)
+set.seed(629)                           # the same start, so the same numbers
+rbinom(n = 5, size = 10, prob = 0.5)
+```
+
+### Symbols {#sec-soft-symbols}
+
+@tbl-soft-symbols can be used as a dictionary when you read code.
+
+| Symbol | Meaning | Example |
+|:-------|:--------|:--------|
+| `<-` | Give a name to an object | `x <- 3` |
+| `=` | Give a value to an argument of a function | `head(dat1, n = 3)` |
+| `==`, `!=` | Is equal to, is not equal to | `Outcome == 1` |
+| `&`, `!` | And, not (the vertical bar means "or") | `!is.na(BMI) & Age > 50` |
+| `%in%` | Is one of | `Age %in% c(21, 22)` |
+| `$` | One column of a data frame, or one element of a list | `dat1$Age` |
+| `[ , ]` | Rows and columns | `dat1[1:3, "Age"]` |
+| `[[ ]]` | One element of a list | `dat1[["Age"]]` |
+| `|>` | And then (the pipe) | `dat1 |> head()` |
+| `~` | As a function of | `Outcome ~ Age` |
+| `::` | A function from a given package | `dplyr::select()` |
+| `NA` | Missing value | `is.na(x)` |
+| `#` | Comment | `# a note` |
+
+: Symbols that are common in the code of this book. {#tbl-soft-symbols tbl-colwidths="[20,48,32]"}
+
+## RStudio - **The** IDE for R {#sec-soft-rstudio}
+
+[RStudio](https://docs.posit.co/ide/user/) is an integrated development environment (IDE) for `R`. For overall convenience, flexibility, educational resources, and ongoing development it is in my opinion an unparalleled environment for working in `R`. It offers a multi-pane console, a syntax-highlighting editor that supports direct code execution, as well as tools for plotting, history, project and workspace management. There are many tools within RStudio that facilitate coding, including numerous shortcuts which are accessed from the Tools menu within RStudio and can be found [here](https://docs.posit.co/ide/user/ide/reference/shortcuts.html). Several shortcuts that I find most helpful are listed in @tbl-soft-shortcuts.
+
+| Command | Windows and Linux | Mac |
+|:--------|:------------------|:----|
+| Assignment operator `<-` | Alt + - | Option + - |
+| Comment or uncomment code | Ctrl + Shift + C | Cmd + Shift + C |
+| Add the pipe | Ctrl + Shift + M | Cmd + Shift + M |
+| Keyboard shortcut help | Alt + Shift + K | Option + Shift + K |
+| Move cursor to beginning of line | Home | Cmd + Left |
+| Move cursor to end of line | End | Cmd + Right |
+
+: Very useful RStudio shortcuts, checked against the RStudio documentation in December 2026. {#tbl-soft-shortcuts}
+
+To obtain `|>` and not the older pipe, tick "Use native pipe operator" in the menu Tools, Global Options, Code.
+
+For individual files, I find it most useful to create documents that combine free text and `R` code chunks. This version of the book is written with [Quarto](https://quarto.org/docs/guide/), and each chapter is a separate `qmd` file. Via a synthesis of the `markdown` language and `Pandoc`, the output is in the format of your choice (html, LaTeX/pdf, Word). When the data change, every table, figure and number changes too.
+
+::: {.callout-note collapse="true"}
+## A minimal Quarto file, and what became of R Markdown
+````markdown
+---
+title: "My first analysis"
+format: html
+---
+
+This is free text, with a word in **bold**. A chunk of code follows.
+
+```{{r}}
+dat1 <- read.csv("data/pima_db.csv")
+summary(dat1)
+```
+````
+
+Choose File, New File, Quarto Document, and click on Render to run the code and produce the document. In 2021 this book was written in R Markdown files, with the extension `Rmd`. R Markdown continues to be maintained, and most `Rmd` files can be rendered by Quarto [without changes](https://quarto.org/docs/faq/rmarkdown.html).
+:::
+
+## R - More than a statistical program {#sec-soft-more}
+
+`R` is much more than a mere statistical program. It is a complete programming language which while highly advantageous does result in a non trivial learning curve. One of the most outstanding attributes of `R` is the ability to produce publication quality data visualizations with either base `R` or within the tidyverse universe by using `ggplot2` (see @sec-vis). Interactive graphics can also be easily produced. To appreciate the range of graphical activities possible, @fig-soft-portrait is a self portrait drawn by `R`.
+
+The idea and nearly all the code are those of Antonio Sánchez Chinchón, from his ["Pencil Scribbles"](https://github.com/aschinchon/pencil-scribbles). My copy of the script can be found [here](data/portrait.R), and it needs a photograph of your own.
+
+```{r}
+#| label: fig-soft-portrait
+#| echo: false
+#| out-width: "33%"
+#| fig-cap: "Self portrait, drawn with the \"Pencil Scribbles\" code of Antonio Sánchez Chinchón."
+#| fig-alt: "Head and shoulders of a man, formed by thousands of thin, overlapping grey lines."
+knitr::include_graphics("images/brophy.png")
+```
+
+The psychologist and data scientist Danielle Navarro makes beautiful art with `R`. @fig-soft-art is one of the examples in her package `jasmines`, and the accompanying `R` code can be found [here](https://jasmines.djnavarro.net). There is much more in [her gallery](https://art.djnavarro.net/gallery/).
+
+```{r}
+#| label: fig-soft-art
+#| echo: false
+#| out-width: "50%"
+#| fig-cap: "R art. Example 4 of the jasmines package, © 2019 Danielle Navarro, reproduced under the [MIT licence](https://github.com/djnavarro/jasmines/blob/master/LICENSE.md)."
+#| fig-alt: "Three concentric rings of smoky, folded ribbons in brown, blue and purple on a cream background."
+knitr::include_graphics("images/navarro_art.png")
+```
+
+## R - General Public License {#sec-soft-licence}
+
+`R` is free software and comes with absolutely no warranty. You are welcome to redistribute it under the terms of the GNU General Public License, version 2 or version 3. The command `license()` shows the details, and more information can be found [here](https://www.r-project.org/Licenses/).
+
+::: {.callout-tip}
+## Key points
+- A data frame has one column per variable and one row per observation. Nearly all the code in this book starts from one.
+- Look at the data before you use them. In our example 0 meant "missing", and `R` gave no warning.
+- `filter()` selects rows, `select()` selects columns, `mutate()` creates variables, and `group_by()` with `summarise()` describes groups. The pipe joins them.
+- Check what happens to missing values at every step, since functions such as `filter()` and `glm()` leave them out silently.
+:::

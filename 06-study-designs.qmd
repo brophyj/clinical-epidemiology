@@ -1,0 +1,543 @@
+# Non-experimental designs {#sec-design}
+
+```{r}
+#| label: setup-design
+#| include: false
+source("_common.R")        # book-wide figure size and theme only
+```
+
+::: {.callout-note}
+## Learning objectives
+By the end of this chapter you should be able to
+
+- explain why the name of a design is a poor guide to the quality of a study
+- describe the ecological, cohort, case-control and cross-sectional designs, with their main strengths and limitations
+- say which effect measure the odds ratio of a case-control study estimates, according to how the controls were sampled
+- explain why case-control studies take all the cases but only some of the controls
+- recognize a case-crossover study, a case series and the common quasi-experimental designs.
+:::
+
+### R packages required for this chapter {.unnumbered}
+
+Run this chunk first. The other chunks assume that these packages are loaded.
+
+```{r}
+#| label: packages-design
+#| message: false
+library(dplyr)       # data manipulation
+library(ggplot2)     # figures
+library(patchwork)   # several plots side by side
+library(knitr)       # kable() tables
+library(epiR)        # epi.2by2(), measures of association
+
+# fmt() takes a number x and a number of decimals d, and returns text with exactly d decimals.
+fmt <- function(x, d = 2) formatC(x, format = "f", digits = d)
+```
+
+## Introduction {#sec-design-introduction}
+
+This chapter will provide only the briefest review of non-experimental study designs, to try to ensure that the reader has a common baseline knowledge of the advantages and limitations of each design. The excellent introductory [@Gordis; @Rothman], intermediate [@SN] and advanced [@RGL] epidemiology textbooks referred to in @sec-pre provide more complete information.
+
+The common hierarchy of evidence based medicine (EBM) research designs is presented in a ubiquitous pyramid. The next chunk uses no data. It defines a function that draws a pyramid from the names of its levels, and draws this one, with the design that is supposed to be the best at the top.
+
+```{r}
+#| label: fig-design-pyramid
+#| fig-cap: "The usual EBM pyramid of research designs."
+#| fig-alt: "Pyramid with five levels. From top to bottom, meta-analysis, randomized trials, cohort studies, case-control studies and expert opinion."
+#| fig-width: 7
+#| fig-height: 3.8
+#| out-width: "85%"
+#| code-fold: true
+# draw_pyramid(): takes the heights at which the levels begin and end (from 1 at the top to 0
+# at the base), the names and colours of the levels, and the colours of the names.
+# Returns the drawing. Needed for the two pyramids.
+draw_pyramid <- function(cuts, names, fills, text_colour) {
+  top <- head(cuts, -1); bottom <- tail(cuts, -1)          # limits of each level
+  level <- seq_along(names)
+  corners <- tibble(                                       # half-width of a pyramid = 1 - height
+    level = rep(level, each = 4),
+    x = as.vector(rbind(-(1 - top), 1 - top, 1 - bottom, -(1 - bottom))),
+    y = as.vector(rbind(top, top, bottom, bottom)))
+  # the name goes in the middle of the level, a little lower in a level that ends in a point
+  words <- tibble(level, y = ifelse(top == 1, bottom + 0.3 * (top - bottom), (top + bottom) / 2),
+                  names = names, size = ifelse(top == 1, 3.7, 4.6))   # smaller letters in the point
+  ggplot(corners, aes(x, y)) +
+    geom_polygon(aes(group = level, fill = factor(level)), colour = "white", linewidth = 1.5) +
+    geom_text(data = words, aes(0, y, label = names, size = size), lineheight = 0.9,
+              colour = text_colour) +
+    scale_size_identity() +
+    scale_fill_manual(values = fills) +
+    theme_void() + theme(legend.position = "none")
+}
+draw_pyramid(cuts = seq(1, 0, by = -0.2),
+             names = c("Meta-\nanalysis", "Randomized trials", "Cohort studies",
+                       "Case-control studies", "Expert opinion"),
+             fills = c("#D55E00", "#E69F00", "#009E73", "#0072B2", "#6A3D9A"),
+             text_colour = c("black", "black", "black", "white", "white"))
+```
+
+However, @fig-design-pyramid is another example of a simple heuristic which enables quick but often erroneous conclusions concerning study design. Unfortunately, as shown in this and subsequent chapters, there are no shortcuts to the evaluation of studies, which need individual consideration. In that respect @fig-design-better, drawn after a [pyramid](https://twitter.com/statsepi/status/895012576714731520) posted on Twitter by the account \@statsepi, is both more realistic and helpful. The next chunk draws it with the same function.
+
+```{r}
+#| label: fig-design-better
+#| fig-cap: "A better EBM pyramid of research designs, redrawn after an idea posted on Twitter by the account statsepi."
+#| fig-alt: "Pyramid with two levels. The top, in blue, is thoughtful, well-conducted studies of any design. The larger base, in orange, is all the rest."
+#| fig-width: 7
+#| fig-height: 3.8
+#| out-width: "85%"
+#| code-fold: true
+draw_pyramid(cuts = c(1, 0.6, 0),
+             names = c("Thoughtful,\nwell-conducted\nstudies of\nany design",
+                       "All the rest"),
+             fills = c("#56B4E9", "#D55E00"), text_colour = "black")
+```
+
+Although one may debate whether the size of the blue area overestimates the proportion of good studies, the figure does underline the importance in clinical epidemiology of assessing individual study quality for both experimental and non-experimental studies. As this book is orientated toward clinical epidemiology, experimental designs (randomized clinical trials, RCTs) deserve a separate discussion. They have a special emphasis since they are often considered the pinnacle of research designs and greatly influence medical guidelines and consequently clinical practice. In this chapter they are used only for comparison. Many trials, and the biases that can affect them, are discussed in my other book, [Knowledge Synthesis in Health Research](https://brophyj.com/knowledge-synthesis/) [@KnowledgeSynthesis].
+
+@fig-design-overview is a taxonomy of the different types of study designs. The next chunk uses no data. It defines a function that draws boxes joined by arrows, which will be used again below, and then draws the taxonomy.
+
+```{r}
+#| label: fig-design-overview
+#| fig-cap: "Overview of different research designs, with some examples and special types of each (orange boxes)."
+#| fig-alt: "Tree diagram. Epidemiologic study designs divide into experimental and observational studies. Observational studies divide into ecological, cross-sectional, case-control and cohort. Examples are given under each design."
+#| fig-width: 10
+#| fig-height: 5
+#| out-width: "100%"
+#| code-fold: true
+# draw_boxes(): takes a table of boxes (id, centre x and y, half-width w, half-height h, text,
+# fill) and a table of arrows (from, to, as ids). Returns the drawing.
+# `across` is TRUE for arrows that go from left to right, FALSE for arrows that go down.
+draw_boxes <- function(boxes, arrows, across = FALSE) {
+  a <- boxes[match(arrows$from, boxes$id), ]; b <- boxes[match(arrows$to, boxes$id), ]
+  lines <- if (across) tibble(x = a$x + a$w, y = a$y, xend = b$x - b$w, yend = b$y) else
+    tibble(x = a$x, y = a$y - a$h, xend = b$x, yend = b$y + b$h)
+  ggplot(boxes) +
+    geom_segment(data = lines, aes(x, y, xend = xend, yend = yend),
+                 arrow = arrow(length = unit(0.2, "cm"), type = "closed"), colour = "grey30") +
+    geom_rect(aes(xmin = x - w, xmax = x + w, ymin = y - h, ymax = y + h, fill = fill),
+              colour = "grey30") +
+    geom_text(aes(x, y, label = text), size = 4.2, lineheight = 1) +
+    scale_fill_identity() + theme_void()
+}
+blue <- "#CFE3F1"; orange <- "#F6D9B8"                   # the two colours of the boxes
+boxes <- tribble(
+  ~id,     ~x,  ~y,  ~w,   ~h,   ~text,                         ~fill,
+  "all",   5.0, 6.0, 2.0,  0.35, "Epidemiologic study designs", "white",
+  "exp",   1.0, 4.6, 0.95, 0.35, "Experimental",                blue,
+  "obs",   6.2, 4.6, 0.95, 0.35, "Observational",               blue,
+  "eco",   3.1, 3.2, 0.95, 0.35, "Ecological",                  blue,
+  "cross", 5.2, 3.2, 0.95, 0.35, "Cross-sectional",             blue,
+  "cc",    7.3, 3.2, 0.95, 0.35, "Case-control",                blue,
+  "coh",   9.4, 3.2, 0.95, 0.35, "Cohort",                      blue,
+  "exp2",  1.0, 1.2, 0.95, 0.80, "Individually\nrandomized\nCluster randomized\nQuasi-experimental", orange,
+  "eco2",  3.1, 1.2, 0.95, 0.80, "Time series\nMulti-level",    orange,
+  "cro2",  5.2, 1.2, 0.95, 0.80, "One-time\nPanel (serial)",    orange,
+  "cc2",   7.3, 1.2, 0.95, 0.80, "Case-based\nNested\nCase-cohort\nCase-crossover", orange,
+  "coh2",  9.4, 1.2, 0.95, 0.80, "Concurrent\nNon-concurrent\nMixed", orange)
+arrows <- tibble(from = c("all", "all", rep("obs", 4), "exp", "eco", "cross", "cc", "coh"),
+                 to   = c("exp", "obs", "eco", "cross", "cc", "coh",
+                          "exp2", "eco2", "cro2", "cc2", "coh2"))
+draw_boxes(boxes, arrows)
+```
+
+The place of quasi-experimental studies varies between authors. The figure follows one convention and puts them with the experiments. This chapter follows the other and discusses them with the non-experimental designs, since the investigator does not randomize.
+
+### Ecological studies {#sec-design-ecological}
+
+Ecological study designs involve populations or groups of individuals as the unit of analysis, as opposed to the other observational designs where the unit of analysis is the individual. Ecological studies are especially useful for descriptive reports, for the analysis of birth cohorts, when exposure is only available at the group level, or to investigate differences between populations when the between population difference is much greater than the within population differences. For example, ecological studies would be appropriate for aggregate exposures involving air pollution, health care systems, or gun control laws.
+
+One must be careful to avoid the [**ecological bias**](https://en.wikipedia.org/wiki/Ecological_fallacy), also called the ecological fallacy. It can occur because an association observed between variables on the aggregate level does not necessarily represent the association that exists at the individual level. This was shown with census data by Robinson in 1950 [@Robinson1950]. The next chunk simulates it. It creates four populations of 25 people each. Within each population the outcome goes **down** by 1 unit for each unit of exposure, but populations with a higher average exposure also have a higher outcome for some other reason. The chunk returns a figure with the individuals, the four averages and the regression lines.
+
+```{r}
+#| label: fig-design-ecology
+#| fig-cap: "Ecological bias, simulated data. Small points are individuals in four populations, with one regression line for each (solid). Diamonds are the population averages, with their regression line (dashed)."
+#| fig-alt: "Scatter plot of outcome against exposure. Four clouds of points lie along a rising diagonal. The solid line within each cloud goes down, while the dashed line through the four averages goes up."
+#| fig-width: 7
+#| fig-height: 4.4
+set.seed(2021)
+people <- tibble(population = rep(1:4, each = 25),
+                 exposure = 3 * population + rnorm(100, sd = 0.8)) |>
+  mutate(outcome = 5 + 5 * population - 1 * exposure + rnorm(100, sd = 0.5),  # -1 within a population
+         population = factor(population))
+averages <- people |>
+  summarise(exposure = mean(exposure), outcome = mean(outcome), .by = population)
+
+slope_groups <- coef(lm(outcome ~ exposure, data = averages))["exposure"]             # 4 averages
+slope_people <- coef(lm(outcome ~ exposure + population, data = people))["exposure"]  # within populations
+
+ggplot(people, aes(exposure, outcome)) +
+  geom_point(aes(colour = population), alpha = 0.6) +
+  geom_smooth(aes(colour = population), method = "lm", formula = y ~ x, se = FALSE, linewidth = 1) +
+  geom_smooth(data = averages, method = "lm", formula = y ~ x, se = FALSE,
+              linetype = "dashed", colour = "black", linewidth = 0.8) +
+  geom_point(data = averages, shape = 23, size = 4, fill = "white", stroke = 1.2) +
+  scale_colour_manual(values = c("#0072B2", "#D55E00", "#009E73", "#CC79A7")) +
+  labs(x = "Exposure", y = "Outcome", colour = "Population",
+       subtitle = paste0("Slope through the averages ", fmt(slope_groups),
+                         ", average slope within the populations ", fmt(slope_people)))
+```
+
+In @fig-design-ecology the slope through the four averages is `r fmt(slope_groups)`, while the average slope within the populations is `r fmt(slope_people)`. A study that had only the averages would find the opposite of what is true for individuals. The discordance is especially strong here because the simulation was built to show it. It can be smaller, or absent.
+
+The real problem is **cross-level inference**. For an ecological study the level of measurement, level of analysis, and level of inference must all remain at the group level. Ecological studies will not be considered further in this book.
+
+### Individual level studies, association and causation {#sec-design-causation}
+
+Among non-experimental designs involving individuals, there are essentially 3 different ways of arriving at conclusions.
+
+1. By reference to population follow-up (cohort)
+2. By joint assessment of exposure among cases and non-cases (case-control)
+3. By reference to one particular time (cross-sectional)
+
+Since all study designs, including the non-experimental (cohort, case-control, cross-sectional), either secretly or not, aim to estimate similar causal quantities, it could be argued that emphasizing their distinctions is somewhat artificial. In other words, do not mistake the journey (particular study type) for the destination (causal effect of an exposure).
+
+The lack of randomization in observational studies is why we are continually reminded that non-experimental studies can't provide evidence for causality. Instead we are told to talk of associations. The JAMA Network publishes a [list](https://jamanetwork.com/pages/2019-most-discussed-articles) of its 14 most discussed articles of 2019 in all its journals, ranked by their [Altmetric score](https://www.altmetric.com), a measure of the attention received in the news and on social media. @tbl-design-jama counts the titles that contain "association" or "associations".
+
+| Journal | Articles in the top 14 | "Association" in the title |
+|:--|:-:|:-:|
+| *JAMA* | 5 | 3 |
+| *JAMA Internal Medicine* | 4 | 3 |
+| *JAMA Network Open* | 2 | 2 |
+| *JAMA Psychiatry* | 2 | 2 |
+| *JAMA Pediatrics* | 1 | 1 |
+| All | 14 | 11 |
+
+: The 14 most discussed articles of 2019 in the JAMA Network journals. {#tbl-design-jama}
+
+Most interestingly, 11 of the top 14 articles have "association" in their title. (@tbl-causal-jama gives the titles of a similar list, for *JAMA Internal Medicine* alone.) But are we really interested in mere associations, of the type that matches in your pocket or yellow fingers are associated with lung cancer? I don't believe so, and suspect that most people are, for obvious reasons, more interested in causality. Whether they care to admit it or not, they are subconsciously interpreting association studies in this light. Hernán argues that we should instead state the causal aim openly [@cword]. Otherwise there appears little justification to waste one's time on reading these articles.
+
+Although this is not a book on causality, and although I most definitely lack the expertise to delve deeply into this issue, I do think we should acknowledge that the heuristic that observational studies can never inform on causality is flawed, and we should think more deeply about how we can reach this elusive goal of establishing causality. There are excellent references on causal inference, here in order of increasing detail and complexity, by Westreich [@Westreich], Pearl and colleagues [@pearl_intro], Hernán and Robins [@Hernan_book] and Pearl [@Pearl_causality].
+
+::: {.callout-important}
+## Key concepts for causal inference
+- **Temporality.** The exposure must occur before the outcome.
+- **Conditional exchangeability.** Within levels of the measured confounders, the exposed and the unexposed would have had the same average outcome if they had received the same exposure. Regression, stratification, restriction or standardization can then remove the confounding. Avoiding selection bias also depends on who is studied.
+- **Positivity.** In every such level there is some chance of being exposed and some chance of being unexposed.
+- **Consistency.** The exposure is defined well enough that the outcome observed in an exposed person is that person's potential outcome under exposure, in other words the outcome that would occur if this person were exposed.
+- **No measurement error**, to minimize misclassification in the exposure, the outcome or the confounders required to achieve conditional exchangeability.
+:::
+
+The second, third and fourth are the three identifiability conditions, which are explained with an example in @sec-causal-potential. More details may be found in the above mentioned references.
+
+## Cohort studies {#sec-design-cohort}
+
+A cohort is a defined group of individuals followed through time, often to study the incidence of disease in the group. Examples include occupational cohorts, specific groups at risk of a disease or convenience samples (e.g. the Nurses or Framingham cohorts). In a **closed** (fixed) cohort nobody enters after the start of follow-up. In an **open** (dynamic) population, such as the residents of a city, people enter and leave during the study.
+
+Be careful to distinguish between the study, source and target populations. The study population is the people whose data are analysed, the source population is the people from whom they were drawn, and the target population is the people to whom we want to apply the results.
+
+Cohort studies offer multiple potential advantages.
+
+- They can study exposures that are difficult or unthinkable to randomize.
+- The study population is often more representative of the target population (than that of an RCT).
+- They allow calculation of incidence rates.
+- The time sequence is generally clear (exposure before outcome).
+- They are efficient, as multiple outcomes and exposures can be assessed as new hypotheses are developed over time.
+
+Cohort studies can be of 2 formats.
+
+1. **Concurrent (prospective)** cohort studies are assembled at the present time and followed into the future. Their advantages are that the measurement of exposure, outcome and covariates is decided at baseline, and that the temporal ordering of exposure and disease can be seen. Their disadvantages are that they are expensive and time consuming.
+2. **Non-concurrent (historical, retrospective)** cohort studies use exposures, and follow-up, that have already occurred. A **mixed** cohort uses historical exposures and also continues follow-up into the future. The advantages are that they are less expensive and that data registries can be linked (e.g. exposure and outcome information). The disadvantages are that only available information can be used, that measurements are possibly of lower quality, and that the data may not have been collected for research purposes.
+
+In cohort studies, exposed and unexposed groups **exist** in the source population and are **selected** by the investigator, while in an RCT, which is usually a closed cohort, the treatment or exposure is **assigned** by the investigator. @fig-design-cohort-rct shows this difference, drawn with the function defined above.
+
+```{r}
+#| label: fig-design-cohort-rct
+#| fig-cap: "a) A cohort study. b) A randomized trial. The essential difference is how people come to be exposed."
+#| fig-alt: "Two flow diagrams from left to right. In a, the source population leads directly to exposed and unexposed, and each to case or non-case. In b, a box for randomized assignment is added between the source population and the two groups."
+#| fig-width: 10
+#| fig-height: 4.4
+#| out-width: "100%"
+#| code-fold: true
+flow_boxes <- tribble(
+  ~id,   ~x,  ~y,  ~w,   ~h,   ~text,                      ~fill,
+  "src", 1.0, 2.0, 0.85, 0.45, "Source\npopulation",       "white",
+  "ran", 3.6, 2.0, 0.85, 0.45, "Randomized\nassignment",   orange,
+  "e1",  6.2, 2.7, 0.85, 0.35, "Exposed",                  blue,
+  "e0",  6.2, 1.3, 0.85, 0.35, "Unexposed",                blue,
+  "d1",  8.8, 2.7, 0.85, 0.35, "Case or\nnon-case",        "white",
+  "d0",  8.8, 1.3, 0.85, 0.35, "Case or\nnon-case",        "white")
+cohort <- draw_boxes(filter(flow_boxes, id != "ran"), across = TRUE,
+                     arrows = tibble(from = c("src", "src", "e1", "e0"), to = c("e1", "e0", "d1", "d0")))
+trial  <- draw_boxes(flow_boxes, across = TRUE,
+                     arrows = tibble(from = c("src", "ran", "ran", "e1", "e0"),
+                                     to   = c("ran", "e1", "e0", "d1", "d0")))
+(cohort + labs(title = "a) Observational, cohort study")) /
+  (trial + labs(title = "b) Experimental, randomized trial"))
+```
+
+Practically, the best general approach to achieve valid causal non-experimental designs is to try to emulate the RCT that you would like to do, the "target trial" [@emulate], with special attention to the following.
+
+- Selection of the population
+- Exposure definition (induction, which is the time needed for the exposure to act, duration, intensity, cumulative exposures)
+- The start of follow-up, which should coincide with eligibility and with the assignment to an exposure group, or immortal time may result (see @sec-immortal)
+- Outcome ascertainment, with minimization of loss to follow-up
+
+## Case-control studies {#sec-design-case-control}
+
+Sometimes it is useful to start with the cases! Although important for all research designs, it is obviously essential for case-control designs to have an unambiguous, valid case definition, preferably using objective and established criteria that minimize any misclassification or other biases. Careful distinction between incident (new) and prevalent (existing) cases is also of prime importance. Where the cases are found is a function of the particular research question and setting. Potential sources include hospital registers, vital records (births and deaths), national registries (e.g. for cancer or diabetes) and community clinics.
+
+After case identification, the most important and difficult next step is the selection of the controls. Consideration of a counterfactual model (what would have happened to the same person under other conditions) can help operationalize the choice of controls. Controls are a sample of individuals without the disease at the time when they are sampled, selected from the same source population that gave rise to the cases and through the same selection processes as the cases. Moreover, controls must be individuals who, if they had developed the case disease, would have been included in the case group. Their purpose is to show how common the exposure is in the population that produced the cases. They must therefore be sampled independently of their exposure, or a selection bias results (see @sec-selection-case-control).
+
+### When are the controls sampled? {#sec-design-sampling}
+
+Case-control studies may be conducted in an open or closed study population. In a dynamic (open) population, there are two options for selecting controls.
+
+- If the population is in a steady state, where people come and go but the proportion exposed does not change, sample randomly from the person-time, for example at any one moment.
+- If not, controls may be selected at the same time as cases occur (i.e. "matched on time").
+
+In a closed study population, there are three options for selecting controls. Analytically, these distinctions lead to different effect measures, each of which (under various assumptions) parallels an equivalent measure from a full cohort study. The next chunk uses an invented closed cohort of 12 people, of whom four become cases. It draws the follow-up of each person and marks who could be sampled as a control with each option.
+
+```{r}
+#| label: fig-design-cc
+#| fig-cap: "Who can be sampled as a control in a closed cohort of 12 people? Each line is one person, followed until the disease occurs (cross) or until year 10. Points mark those available as controls, 1 at the end of follow-up, 2 at the beginning, 3 at the time of each case."
+#| fig-alt: "Twelve horizontal lines from year 0. The four upper lines end in a cross at years 2, 4.5, 6 and 8 and the others continue to year 10. Orange triangles at year 0 are on all 12 lines. Blue squares, above one another at each of the four case times, are on the lines of those still at risk, 11, 10, 9 and 8 people. Green circles at year 10 are on the eight lines without disease."
+#| fig-width: 8
+#| fig-height: 4.6
+#| code-fold: true
+small <- tibble(person = 12:1, end = c(2, 4.5, 6, 8, rep(10, 8)), case = end < 10)
+option <- c("1. End of follow-up", "2. Beginning of follow-up", "3. When each case occurs")
+eligible <- bind_rows(
+  tibble(filter(small, !case), time = 10, option = option[1]),          # still free of disease
+  tibble(small, time = 0, option = option[2]),                          # everybody
+  cross_join(small, tibble(time = small$end[small$case])) |>            # at risk when a case occurs
+    filter(end > time) |> mutate(option = option[3]))
+
+ggplot(small) +
+  geom_segment(aes(x = 0, xend = end, y = person, yend = person), colour = "grey55") +
+  geom_point(data = filter(small, case), aes(end, person), shape = 4, size = 4, stroke = 1.5) +
+  geom_point(data = eligible, aes(time, person, colour = option, shape = option), size = 3) +
+  scale_colour_manual(values = c("#009E73", "#D55E00", "#0072B2")) +
+  scale_shape_manual(values = c(16, 17, 15)) +
+  scale_x_continuous(breaks = seq(0, 10, 2)) +
+  labs(x = "Years of follow-up", y = "Person", colour = "Controls sampled", shape = "Controls sampled") +
+  theme(legend.position = "top", panel.grid = element_blank(), axis.text.y = element_blank()) +
+  guides(colour = guide_legend(title.position = "top"), shape = guide_legend(title.position = "top"))
+```
+
+The numbers in @fig-design-cc correspond to the designs in @tbl-design-names. The names vary between authors [@Knol; @VandenbrouckePearce2012], and two of them are easily confused, "case-based" and "case-base". "Concurrent" sampling is also not the same thing as the concurrent cohorts above.
+
+| Sample point | Usual name | Also known as | The odds ratio (OR) estimates |
+|:--|:--|:--|:--|
+| 1, end of follow-up | Case-based | Exclusive, cumulative | The OR of the cohort, close to the risk ratio (RR) only under the rare disease assumption |
+| 2, beginning of follow-up | Case-cohort | Inclusive, case-base | The risk ratio |
+| 3, when each case occurs | Nested | Incidence density, risk set, concurrent | The incidence rate ratio (IRR), if the analysis takes the matching on time into account |
+
+: The three ways of sampling controls in a closed cohort. {#tbl-design-names tbl-colwidths="[20,15,25,40]"}
+
+Options 2 and 3 do not require the rare disease assumption, and in both a person can be a control first and a case later. Option 3 estimates a single IRR if the rate ratio is constant over time, and otherwise an average of it.
+
+With options 1 and 2, losses to follow-up that are related to the exposure bias the result. With option 3 they do not, because the controls come from those still under follow-up when the case occurs. If those who are lost also have a different risk of the disease from those who remain, all three can be biased, as in any cohort study.
+
+Why does this work? The **exposure odds** are the number of exposed divided by the number of unexposed people in a group. A case-control study always divides the exposure odds of the cases by the exposure odds of the controls, and only the meaning of the second one changes. Take the full cohort of @tbl-design-counts below, with 200 cases in 2,000 exposed people and 100 cases in 2,000 unexposed people. The exposure odds of the cases are 200/100 = 2.
+
+- At the end, the controls tell us how many exposed and unexposed people **did not have the disease**, the denominators of odds. Their exposure odds are 1800/1900 = 0.947 and 2/0.947 = 2.11, the odds ratio.
+- At the beginning, they tell us how many **people** were exposed and unexposed, the denominators of risks. Their exposure odds are 2000/2000 = 1 and 2/1 = 2.00, the risk ratio.
+- During follow-up, they tell us how much **person-time** was exposed and unexposed, the denominators of rates, and the result is the rate ratio.
+
+This can be verified with a simulation. The next chunk creates a closed cohort followed for 2 years without any losses, where 30% are exposed and the exposure multiplies the rate of disease by 2.5. It takes all the cases, draws one control per case in each of the three ways, and calculates the three ORs. It does this once for a common disease (rate of 0.2 per person-year in the unexposed) and once for a rare one (0.002). The true risks come from the formula for a constant rate, risk = 1 − exp(−rate × time), used in @sec-meas. The chunk returns the true risks and ratios of each cohort and the estimates of the case-control studies. The cohorts are very large so that chance plays little role.
+
+```{r}
+#| label: tbl-design-sampling
+#| tbl-cap: "Three ways of sampling the controls from the same cohort, simulated data. The first five rows are the true values and the others are the estimates from the case-control studies."
+set.seed(2021)
+# sample_controls(): takes the rate of disease in the unexposed (per person-year), the size n of
+# the cohort, the rate ratio and the years of follow-up.
+# Returns the true risks and ratios, the odds ratios of three case-control studies in that cohort
+# and the numbers of matched pairs, each with a name.
+# Needed to repeat the same study for a common and for a rare disease.
+sample_controls <- function(rate0, n, rate_ratio = 2.5, years = 2) {
+  # the cohort, one row per person, sorted by the time at which the disease occurs
+  cohort <- tibble(exposed = rbinom(n, 1, 0.3),
+                   time = rexp(n, rate0 * ifelse(exposed == 1, rate_ratio, 1))) |>
+    arrange(time)
+  m <- sum(cohort$time <= years)                     # number of cases, they are the first m rows
+  cases <- cohort$exposed[1:m]
+
+  # one control per case, sampled in three ways (exposure of each control, 1 or 0)
+  at_end   <- sample(cohort$exposed[-(1:m)], m, replace = TRUE)   # the rows after the cases, no disease
+  at_start <- sample(cohort$exposed, m, replace = TRUE)           # anybody
+  # The rows are in order of time. When case number 3 occurs, cases 1 and 2 have left, and those
+  # still at risk are the rows 4 to n. We therefore draw one row between (case number + 1) and n.
+  row      <- 1:m
+  during   <- cohort$exposed[row + ceiling(runif(m) * (n - row))]
+
+  odds <- function(x) sum(x == 1) / sum(x == 0)                   # exposure odds
+  risk1 <- 1 - exp(-rate0 * rate_ratio * years)                   # true risk in the exposed
+  risk0 <- 1 - exp(-rate0 * years)                                # true risk in the unexposed
+  pairs <- c(both         = sum(cases == 1 & during == 1),        # who was exposed in each pair?
+             case_only    = sum(cases == 1 & during == 0),
+             control_only = sum(cases == 0 & during == 1),
+             neither      = sum(cases == 0 & during == 0))
+  c(risk1 = risk1, risk0 = risk0, rr = risk1 / risk0, irr = rate_ratio,
+    or = (risk1 / (1 - risk1)) / (risk0 / (1 - risk0)),
+    or_end = odds(cases) / odds(at_end), or_start = odds(cases) / odds(at_start),
+    or_matched = pairs[["case_only"]] / pairs[["control_only"]],
+    or_unmatched = odds(cases) / odds(during), pairs)
+}
+common <- sample_controls(rate0 = 0.2,   n = 200000)
+rare   <- sample_controls(rate0 = 0.002, n = 2000000)
+
+rows <- c(rr = "True risk ratio", irr = "True rate ratio", or = "True odds ratio",
+          or_end = "OR, controls sampled at the end (1)",
+          or_start = "OR, controls sampled at the beginning (2)",
+          or_matched = "OR, controls sampled when each case occurs (3)",
+          or_unmatched = "The same (3), matching on time ignored")
+risk_pct <- function(x) paste0(fmt(100 * x[c("risk1", "risk0")], 1), "%")
+tibble(` ` = c("True 2-year risk, exposed", "True 2-year risk, unexposed", rows),
+       `Common disease` = c(risk_pct(common), fmt(common[names(rows)])),
+       `Rare disease`   = c(risk_pct(rare),   fmt(rare[names(rows)]))) |>
+  kable(align = "lrr")
+```
+
+For the common disease @tbl-design-sampling shows three very different answers from the same people. Sampling at the end gives the odds ratio, sampling at the beginning gives the risk ratio and sampling at the time of each case gives the rate ratio. None of them is biased. They answer different questions. The mistake would be to read the OR of `r fmt(common["or_end"])` as if the risk were `r fmt(common["or_end"])` times as high. For the rare disease the three true ratios are almost the same and the choice hardly matters. The estimates differ slightly from the true values because of chance.
+
+Option 3 needs one more explanation. Each control was chosen at the time of one particular case, so the case and its control form a **pair** and the analysis must keep them together. @tbl-design-pairs shows the pairs for the common disease, taken from the simulation above.
+
+```{r}
+#| label: tbl-design-pairs
+#| tbl-cap: "Matched pairs of the common disease, with controls sampled when each case occurs."
+tibble(` ` = c("Case exposed", "Case not exposed"),
+       `Control exposed`     = as.integer(common[c("both", "control_only")]),
+       `Control not exposed` = as.integer(common[c("case_only", "neither")])) |>
+  kable(align = "lrr", format.args = list(big.mark = ","))
+```
+
+A pair in which both have the same exposure tells us nothing about its effect. Only the discordant pairs count, and the matched OR is
+
+$$\frac{\text{pairs with only the case exposed}}{\text{pairs with only the control exposed}} = \frac{`r as.integer(common["case_only"])`}{`r as.integer(common["control_only"])`} = `r fmt(common["or_matched"])`$$
+
+Ignoring the pairs changes little in this example (last row of @tbl-design-sampling). The error grows when the proportion exposed among those at risk changes a lot during the follow-up, for example with a stronger effect or a longer study.
+
+### Why not take only a sample of the cases? {#sec-design-efficiency}
+
+The efficiency of the case-control design comes from taking a sample, and not all, of the controls. Under that logic, it may be reasonably asked why not take only a sample of the cases? Consider the following example, a cohort of 4,000 people with 300 myocardial infarctions (MI).
+
+The next chunk takes the four counts of the full cohort and returns them with those of three case-control studies. The first takes all the cases and 10% of the non-cases. The second takes 10% of both. The third takes 10% of the cases and all the non-cases. Controls are sampled at the end of follow-up. To keep chance out of the comparison, the samples have exactly the expected number of exposed and unexposed people.
+
+```{r}
+#| label: tbl-design-counts
+#| tbl-cap: "A full cohort and three case-control studies sampled from it."
+dat <- matrix(c(200, 100, 1800, 1900), nrow = 2,
+              dimnames = list(c("Exposed", "Not exposed"), c("MI yes", "MI no")))
+# sample_table(): takes the fraction of the cases and of the non-cases that are sampled.
+# Returns the 2 by 2 table that is expected, in the layout required by epi.2by2().
+sample_table <- function(cases, controls) as.table(sweep(dat, 2, c(cases, controls), "*"))
+
+studies <- list("Full cohort"                      = sample_table(1, 1),
+                "All cases, 10% of controls"       = sample_table(1, 0.1),
+                "10% of cases, 10% of controls"    = sample_table(0.1, 0.1),
+                "10% of cases, all controls"       = sample_table(0.1, 1))
+
+counts <- t(sapply(studies, function(tab) as.vector(t(tab))))   # one row per study
+kable(counts, col.names = c("Study", "Exposed, MI", "Exposed, no MI",
+                            "Not exposed, MI", "Not exposed, no MI"))
+```
+
+The next chunk gives each study of @tbl-design-counts to `epi.2by2()`, which was explained in @sec-packages. The first one is analysed as a cohort (`cohort.count`), the only one in which risks can be calculated, and the others as case-control studies (`case.control`). It returns the measures of association with their 95% confidence intervals (CI), and the standard error (SE) of the logarithm of each OR.
+
+```{r}
+#| label: tbl-design-or
+#| tbl-cap: "Risk ratio (full cohort only) and odds ratios, exposed to not exposed, for the four studies."
+# or_row(): takes the name of a study and its epi.2by2() method. Returns one row of the table.
+or_row <- function(study, method) {
+  tab <- studies[[study]]
+  res <- epi.2by2(tab, method = method)$massoc.detail   # the list where epiR stores the estimates
+                                                        # RR.strata.wald is the RR, OR.strata.wald the OR
+  ci  <- function(x) paste0(fmt(x$est), " (", fmt(x$lower), " to ", fmt(x$upper), ")")
+  tibble(Study = study,
+         `Risk ratio (95% CI)` = if (method == "cohort.count") ci(res$RR.strata.wald) else "not available",
+         `Odds ratio (95% CI)` = ci(res$OR.strata.wald),
+         `SE of log OR` = fmt(sqrt(sum(1 / tab)), 3))
+}
+bind_rows(or_row("Full cohort", "cohort.count"),
+          or_row("All cases, 10% of controls", "case.control"),
+          or_row("10% of cases, 10% of controls", "case.control"),
+          or_row("10% of cases, all controls", "case.control")) |>
+  kable(align = "lrrr")
+```
+
+In the full cohort of @tbl-design-or the OR is fairly close to the risk ratio, since the rare disease assumption is approximately true. The incidence is 10% in the exposed (200/2000), 5% in the unexposed (100/2000) and 7.5% overall (300/4000).
+
+If we select only 1/10 of the controls the OR is the same and its 95% CI is only slightly wider. The SE increases by 27% (0.161/0.127), but the exposure now has to be measured in only 370 (180 + 190) non-cases instead of 3,700 (1800 + 1900). On the other hand, suppose we also take a 1/10 sample of the cases. The OR remains unbiased but its 95% CI is much larger, and it now includes 1. Keeping all the controls does not help, as shown by the last row. It is this lack of precision that mandates the inclusion of all the cases in a case-control design.
+
+This is easily understood when it is recalled that the standard error of the logarithm of the estimated OR is
+
+$$se(\log(\widehat{OR})) = \sqrt{\dfrac{1}{a} + \dfrac{1}{b} + \dfrac{1}{c} + \dfrac{1}{d}}$$ {#eq-design-se}
+
+where a, b, c and d are the four cells of the table. The largest component comes from the smallest cell entries. These are usually the cases, so the SE will be minimized by taking all of them. (The CI is calculated on the log scale and then converted back, as in @sec-packages.)
+
+@eq-design-se also tells us how many controls are needed. The next chunk keeps the 300 cases, takes an increasing number of controls per case with the exposure distribution of the non-cases, and returns the SE.
+
+```{r}
+#| label: tbl-design-se
+#| tbl-cap: "Precision with 300 cases and an increasing number of controls per case."
+n_cases <- sum(dat[, "MI yes"])                                      # 300 cases
+exposure_controls <- dat[, "MI no"] / sum(dat[, "MI no"])            # 49% exposed, 51% not
+# se_ratio(): takes the number of controls per case, returns the SE of the log OR.
+se_ratio <- function(k) sqrt(sum(1 / dat[, "MI yes"]) + sum(1 / (k * n_cases * exposure_controls)))
+k <- c(1, 2, 3, 4, 5, 10, Inf)                    # Inf is an unlimited number of controls
+se <- sapply(k, se_ratio)
+tibble(`Controls per case` = c(k[-7], "Unlimited"), `Number of controls` = c(k[-7] * n_cases, "Unlimited"),
+       `SE of log OR` = fmt(se, 3), `SE relative to 1 control per case` = fmt(se / se[1])) |>
+  kable(align = "rrrr")
+```
+
+In @tbl-design-se the second control per case reduces the SE from `r fmt(se[1], 3)` to `r fmt(se[2], 3)`, but the fourth only from `r fmt(se[3], 3)` to `r fmt(se[4], 3)`. Even with an unlimited number of controls it could not go below `r fmt(se[7], 3)`, the part that comes from the 300 cases. This is why more than about 4 controls per case are in most situations not worth the effort, unless they cost nothing. More can help when the exposure is rare or the association is strong.
+
+### What does the odds ratio estimate? {#sec-design-measures}
+
+@tbl-design-measures summarizes the effect measures available from case-control studies, after Knol and colleagues [@Knol]. They depend on the nature of the cases (prevalent or incident), the type of source population (fixed cohort or dynamic population), the sampling design used to select the controls, and the underlying assumptions.
+
+| Cases | Source population | Controls sampled | Condition | The OR estimates |
+|:--|:--|:--|:--|:--|
+| Prevalent | Any | From those without the disease | None | Prevalence odds ratio ^a^ |
+| Incident | Fixed cohort | At the end of follow-up | Rare disease, and losses unrelated to exposure | Risk ratio |
+| Incident | Fixed cohort | At the end of follow-up | Common disease | Odds ratio only |
+| Incident | Fixed cohort | At the beginning of follow-up | Losses unrelated to exposure | Risk ratio |
+| Incident | Fixed cohort | At the beginning of follow-up | Losses related to exposure | Odds ratio only |
+| Incident | Fixed cohort | As each case occurs | Analysis takes the matching on time into account | Rate ratio |
+| Incident | Fixed cohort | As each case occurs | Matching on time ignored ^b^ | Odds ratio only |
+| Incident | Dynamic | As each case occurs | Analysis takes the matching on time into account ^b^ | Rate ratio |
+| Incident | Dynamic | Not matched on time | Proportion exposed is stable over time | Rate ratio |
+| Incident | Dynamic | Not matched on time | Proportion exposed changes over time | Odds ratio only |
+
+: Effect measures estimated by the odds ratio of a case-control study, adapted from Knol and colleagues. "Odds ratio only" means that it cannot be read as a risk ratio or a rate ratio. {#tbl-design-measures tbl-colwidths="[11,14,22,33,20]"}
+
+^a^ With further assumptions it can also be read as a rate ratio or a prevalence ratio.\
+^b^ The error from ignoring the matching is usually small, unless the proportion exposed among those at risk changes greatly over time.
+
+Knol and colleagues applied this scheme to 150 published case-control studies. Of the 125 with incident cases, 102 came from a dynamic population, and only 16 needed the rare disease assumption, to read the OR as a risk ratio. In 57 the exposure had to be stable over time to read the OR as a rate ratio, but none of the authors mentioned it.
+
+In summary, case-control studies have the advantages of being faster to perform and less expensive to conduct than cohort studies, but like all study designs they must be carefully performed. Proper control selection is essential, and controls must come from the same source population as the cases (easiest when performed within an established cohort). Controls must be sampled independently of exposure. Precision is improved with more controls per case, but with diminishing returns (@tbl-design-se), and by taking all the cases. Although case-control studies are susceptible to recognized biases (Berkson bias when hospital controls are not representative, recall bias when cases remember their exposures differently, and incidence-prevalence bias when only surviving cases are studied, see @sec-selection and @sec-mis), these can be reduced with necessary care. The routine placement of case-control studies under cohort studies on hierarchies of study designs is not well-founded.
+
+### Case-crossover studies {#sec-design-crossover}
+
+An interesting variant is the case-crossover design [@Maclure1991], where each case serves as its own control. The exposure just before the event is compared with the exposure of the same person at other times. The two periods form a pair, and as in @tbl-design-pairs only the persons whose exposure differs between them contribute to the OR. This removes confounding by factors that do not change over time, whether observed or unobserved, if their effect is also constant, but not by factors that do change. A trend in the exposure over time can also bias the result. The exposure must vary over time, with a short induction time, a transient effect (e.g. triggers for heart attacks or asthma episodes) and no cumulative effects. This design is the observational analogue of the crossover randomized trial.
+
+### Case series {#sec-design-series}
+
+A final variant is the case series, without any controls. The early identification of cases may prove sentinel for a new disease. The [first report](https://www.cdc.gov/mmwr/preview/mmwrhtml/june_5.htm) of what became known as AIDS was a description of five young men in Los Angeles with *Pneumocystis* pneumonia [@MMWR1981]. However, the inferential strength of this design is limited by the lack of any suitable comparator. Moreover, arbitrary selection of cases and an embellished narrative can lead to an undervaluing of scientific evidence and great public health danger. The falsehood that vaccines cause autism has its genesis in a case series of 12 children [@Wakefield], which *The Lancet* fully retracted 12 years later [@WakefieldRetraction2010].
+
+## Cross-sectional studies {#sec-design-cross-sectional}
+
+Cross-sectional studies are most useful for descriptive epidemiology, with a primary goal of estimating disease prevalence. As no follow-up is required, they are fast, efficient and can enroll large numbers of participants. However, they have little value for causal inference, as they usually provide no information on the timing of the outcome relative to the exposure (temporality). They also include only those individuals alive at the time of the study, and thereby can introduce a prevalence-incidence bias, since diseases that kill quickly are under-represented. Due to these limitations, this study design has little value in clinical epidemiology and will not be discussed further.
+
+## Miscellaneous designs {#sec-design-misc}
+
+There are, of course, many variants and other miscellaneous non-experimental designs, including [difference-in-differences (DID)](https://en.wikipedia.org/wiki/Difference_in_differences), [regression discontinuity](https://en.wikipedia.org/wiki/Regression_discontinuity_design) and other [quasi-experimental](https://en.wikipedia.org/wiki/Quasi-experiment) designs, to name but a few.
+
+Conceptually, the **DID** design can be best thought of as a combination of a before and after comparison and a comparison between treated and untreated groups. These studies are therefore also known as controlled before and after studies. Suppose that hospital mortality falls from 10% to 6% where a new program is introduced, and from 9% to 8% in similar hospitals without it. The DID estimate is (6 − 10) − (8 − 9) = −3 percentage points. The design removes stable differences between the groups in the level of the outcome, and so controls for confounders when neither they nor their effect on the outcome change over time. It is preferable to an uncontrolled before and after comparison of only treated individuals. Its main assumption, called parallel trends, is that without the program both groups would have had the same change on the scale used, here percentage points [@Wing2018].
+
+Many **quasi-experimental** designs look for a source of variation in the exposure that is unrelated to the confounders, and that can influence the outcome only through the exposure. The variation may come from a law, an accident of geography or an administrative rule. A classic historical example is John Snow's cholera work, where it was largely a matter of chance whether a household received "dirtier" water from the Southwark and Vauxhall company or "cleaner" water from the Lambeth company, which had moved its intake upstream [@deVocht2021]. The company can thus be seen as an **instrumental variable**, a variable that influences the exposure, is unrelated to the confounders and acts on the outcome only through the exposure. Its role is similar to randomization. The assumptions of these designs, and what can be done to examine them, are reviewed by Bärnighausen and colleagues [@Barnighausen2017].
+
+**Regression discontinuity** designs are a special subset of quasi-experimental designs. A therapy is given according to a threshold of a continuous measurement. Subjects just above and just below the threshold are expected to be nearly identical on all observed and unobserved characteristics, provided that nobody can manipulate the measurement to fall on the chosen side, yet their chance of receiving the therapy is very different. For example, in South Africa antiretroviral therapy was once offered when the CD4 count was below 200 cells/μL. Patients whose first CD4 count was just below this threshold had a 35% lower hazard of death than patients just above it (hazard ratio 0.65, 95% CI 0.45 to 0.94) [@Bor2014]. This is the effect of being eligible for early treatment, since some patients above the threshold were also treated and some below it were not. The result applies to patients near the threshold, and may differ for the others.
+
+::: {.callout-tip}
+## Key points
+- Judge the study, not the name of its design. A good case-control study is better than a bad cohort study.
+- In ecological studies, measurement, analysis and inference must all stay at the group level.
+- All designs aim at similar causal quantities. For a non-experimental study, describe the trial that you would like to do and try to emulate it.
+- Controls must come from the population that produced the cases and be sampled independently of exposure.
+- The odds ratio of a case-control study estimates the odds ratio of the cohort if controls are sampled at the end of follow-up, the risk ratio if they are sampled at the beginning, and the rate ratio if they are sampled as the cases occur. When the disease is rare, all three are close to the risk ratio.
+- Take all the cases. In most situations more than about 4 controls per case add little precision.
+:::

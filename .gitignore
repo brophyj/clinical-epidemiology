@@ -1,0 +1,17 @@
+# Rendered output and generated files
+_book/
+code/
+.quarto/
+/.quarto/
+*_cache/
+*_files/
+
+# Private or local material, not part of the book
+originals/
+preview/
+review_notes/
+_to_delete/
+*.bak*
+.Rhistory
+.Rproj.user/
+.DS_Store

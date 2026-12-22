@@ -1,0 +1,35 @@
+{
+  "title": "(Mostly) Clinical Epidemiology with R",
+  "upload_type": "publication",
+  "publication_type": "book",
+  "description": "<p>An open, online textbook on the methods of clinical epidemiology for graduate students and clinical residents. Ten chapters on data visualization, measures of association, statistical inference, study designs, causal diagrams, confounding, selection bias and misclassification, with all the R code shown and explained. Read online at <a href=\"https://brophyj.com/clinical-epidemiology/\">brophyj.com/clinical-epidemiology</a>. Text CC BY-NC-ND 4.0; code MIT.</p>",
+  "creators": [
+    {
+      "name": "Brophy, James M.",
+      "orcid": "0000-0001-8049-6875",
+      "affiliation": "McGill University"
+    }
+  ],
+  "license": "cc-by-nc-nd-4.0",
+  "keywords": [
+    "clinical epidemiology",
+    "causal inference",
+    "bias",
+    "statistical inference",
+    "R",
+    "Quarto"
+  ],
+  "version": "2026.1",
+  "related_identifiers": [
+    {
+      "identifier": "https://brophyj.com/clinical-epidemiology/",
+      "relation": "isVariantFormOf",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://github.com/brophyj/clinical-epidemiology",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use this book, please cite it as below."
+title: "(Mostly) Clinical Epidemiology with R"
+authors:
+  - family-names: Brophy
+    given-names: James M.
+    orcid: "https://orcid.org/0000-0001-8049-6875"
+    affiliation: "McGill University, Departments of Medicine and of Epidemiology, Biostatistics and Occupational Health"
+version: "2026.1"
+url: "https://brophyj.com/clinical-epidemiology/"
+repository-code: "https://github.com/brophyj/clinical-epidemiology"
+license: CC-BY-NC-ND-4.0
+keywords:
+  - clinical epidemiology
+  - causal inference
+  - bias
+  - statistical inference
+  - R
+  - Quarto
+preferred-citation:
+  type: book
+  title: "(Mostly) Clinical Epidemiology with R"
+  authors:
+    - family-names: Brophy
+      given-names: James M.
+      orcid: "https://orcid.org/0000-0001-8049-6875"
+  year: 2026
+  publisher:
+    name: "McGill University"
+  url: "https://brophyj.com/clinical-epidemiology/"

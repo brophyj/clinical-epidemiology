@@ -1,0 +1,978 @@
+# Exploratory Data Analysis - Data visualization {#sec-vis}
+
+```{r}
+#| label: setup-vis
+#| include: false
+source("_common.R")        # book-wide figure size and theme only
+```
+
+::: {.callout-note}
+## Learning objectives
+By the end of this chapter you should be able to
+
+- explain why data should be plotted before any complex analysis
+- recognize when a bar plot or a pie chart hides information, and choose a better display
+- build a graph in layers with the grammar of `ggplot2` (data, aesthetics, geoms, scales, labels and theme)
+- use graphs and simple tables to test a belief against data
+- combine several graphs into one figure
+- draw a map of health data with coordinates and read it with caution.
+:::
+
+### R packages required for this chapter {.unnumbered}
+
+Run this chunk first. The other chunks assume that these packages are loaded. Install the packages once, with the commented line. The packages `gganimate`, `gifski` and `leaflet` are needed only for two optional graphs that are shown but not run.
+
+Three examples also read files that come with this book. They are in the [zip file of the book](code/clinical_epi_files.zip), with all the scripts. Unzip it and open the RStudio project inside, `clinical_epi.Rproj`, so that `R` finds the folder `data`.
+
+The symbol `|>` is the pipe, which gives what is on its left to the function on its right (see @sec-soft).
+
+```{r}
+#| label: packages-vis
+#| message: false
+# install.packages(c("dplyr", "tidyr", "maps", "purrr", "ggplot2", "patchwork", "scales",
+#                    "dslabs", "HistData", "gapminder", "sf", "terra", "knitr"))
+library(dplyr)       # data manipulation
+library(tidyr)       # pivot_longer(), uncount()
+library(maps)        # borders of the states of the USA
+library(purrr)       # map2(), pmap(), list_rbind(), loaded after maps as both have a map()
+library(ggplot2)     # figures
+library(patchwork)   # several graphs in one figure
+library(scales)      # labels of the axes
+library(dslabs)      # data sets gapminder, heights, murders, nyc_regents_scores
+library(HistData)    # historical data sets of Nightingale and Snow
+library(sf)          # reads map files of points and lines
+library(terra)       # reads map files that are images
+library(knitr)       # kable() tables
+
+theme_set(theme_minimal(base_size = 13))    # the look of all graphs in this chapter
+
+# Colour-blind safe colours (Okabe and Ito) that are used in the whole chapter
+blue <- "#0072B2"; orange <- "#D55E00"; sky <- "#56B4E9"
+continent_colours <- c(Africa = "#D55E00", Americas = "#E69F00", Asia = "#0072B2",
+                       Europe = "#009E73", Oceania = "#CC79A7")
+
+# function(x) { } makes a new function, and x is what we give it.
+# fmt() takes a number and a number of decimals and returns it as text, 1.50 and not 1.5.
+fmt <- function(x, d = 1) formatC(x, format = "f", digits = d, big.mark = ",")
+```
+
+## Introduction {#sec-vis-introduction}
+
+There is a modern tendency for researchers to immediately present their results in the most complex and sophisticated manner. This is often seen as proof of their respectability and importance. However, a stepwise approach that begins by presenting data in their rawest form, as tables and graphs, is both more logical and beneficial to understanding. In fact, there are several historical examples of excellent visualizations, and two of the three in this chapter involve epidemiology. The code of the first figures is advanced. Read the figures now, and return to their code after @sec-vis-gapminder, where the grammar of the graphs is explained.
+
+Although remembered as the mother of modern nursing, Florence Nightingale was an accomplished statistician too, being the first female fellow of the Statistical Society of London (now the Royal Statistical Society) [@econ]. She was particularly innovative in presenting data visually, as in the diagram of deaths in the Crimean War from her 1858 monograph, "Notes on Matters Affecting the Health, Efficiency, and Hospital Administration of the British Army" [@Nightingale1858].
+
+Her numbers are available in the `HistData` package [@HistData], so we can redraw the diagram. The next chunk takes the three monthly death rates (disease, wounds and other causes, each per 1,000 soldiers per year) and returns one wedge per month and cause. The square root of the rate is used for the radius, because the area of a wedge grows with the square of its radius. `pivot_longer()` takes the three columns of rates and stacks them in one column, with the cause in another.
+
+```{r}
+#| label: fig-vis-rose
+#| fig-cap: "Classic epidemiology visualizations - Nightingale's rose, redrawn from the data in the HistData package. All wedges start at the centre and overlap, and the area of each wedge is proportional to the annual death rate. The colours follow the original (blue, red and black), adapted for colour-blind readers."
+#| fig-alt: "Two circular diagrams with one wedge per month. In the first, April 1854 to March 1855, the blue wedges for disease are by far the largest, with a peak in January 1855. In the second, April 1855 to March 1856, all wedges are much smaller."
+#| fig-width: 9
+#| fig-height: 6
+#| out-width: "100%"
+#| code-fold: true
+rose <- Nightingale |>
+  select(Date, Month, Disease = Disease.rate, Wounds = Wounds.rate, Other = Other.rate) |>
+  pivot_longer(c(Disease, Wounds, Other), names_to = "Cause", values_to = "Rate") |>
+  mutate(Period = ifelse(Date < as.Date("1855-04-01"),
+                         "April 1854 to March 1855", "April 1855 to March 1856"),
+         Month = factor(Month, levels = month.abb[c(4:12, 1:3)], ordered = FALSE),
+         Cause = factor(Cause, levels = c("Disease", "Wounds", "Other"),
+                        labels = c("Zymotic (infectious) diseases",
+                                   "Wounds", "All other causes"))) |>
+  arrange(desc(Rate))                       # the largest wedge is drawn first, at the back
+
+ggplot(rose, aes(Month, Rate, fill = Cause)) +
+  geom_col(width = 1, position = "identity", colour = "white", linewidth = 0.2) +
+  scale_y_sqrt(limits = c(0, NA), expand = c(0, 0)) +  # radius = square root, so area = rate
+  coord_polar(start = 3 * pi / 2) +         # April starts at 9 o'clock, as in the original
+  facet_wrap(~ Period) +
+  scale_fill_manual(values = c(sky, orange, "grey20")) +
+  labs(x = NULL, y = NULL, fill = NULL) +
+  theme(axis.text.y = element_blank(), panel.grid = element_blank(),
+        axis.text.x = element_text(size = 9), panel.spacing = unit(0, "lines"),
+        plot.margin = margin(0, 0, 0, 0), legend.position = "bottom")
+```
+
+Her three groups were the preventable or mitigable zymotic diseases (infectious diseases, including cholera and dysentery), wounds, and all other causes. In a pie chart the angle of the slices varies. In @fig-vis-rose every month has the same angle and the radius varies. The next chunk adds up the deaths and shows two months of special interest.
+
+```{r}
+#| label: tbl-vis-rose
+#| tbl-cap: "Deaths of British soldiers in the Crimean War by cause."
+bind_rows(
+  Nightingale |> summarise(Period = "April 1854 to March 1856",
+                           across(c(Disease, Wounds, Other), sum)),
+  Nightingale |> filter(Date %in% as.Date(c("1854-11-01", "1855-09-01"))) |>
+    transmute(Period = paste(Month, Year), Disease, Wounds, Other)) |>
+  kable(format.args = list(big.mark = ","))
+```
+
+Her principal message can be seen at a glance. Disease killed far more soldiers than wounds did (@tbl-vis-rose). This was true even in November 1854, the month of the battle of Inkerman. The only month with more deaths from wounds was September 1855. It seems a fair bet that her talents as a data scientist contributed to her successful introduction of medical advances in military hospitals.
+
+[Charles Minard's](https://en.wikipedia.org/wiki/Charles_Joseph_Minard) 1869 flow map of Napoleon's 1812 Russian campaign (@fig-vis-minard) "may well be the best statistical graphic ever drawn", according to [Edward Tufte](https://en.wikipedia.org/wiki/Edward_Tufte) [@Tufte1983], who is a preeminent 21st century statistician and pioneer in the field of data visualization. The figure shows six types of data in two dimensions, the number of Napoleon's troops, the distance travelled, the temperature during the retreat, the latitude and longitude, the direction of travel, and the location relative to specific dates.
+
+The next chunk redraws the map from the data in the `HistData` package. It takes the position of the army and the number of men, and returns a band whose width follows the number of men, above the temperatures. The original drawing can be seen on [Wikipedia](https://en.wikipedia.org/wiki/Charles_Joseph_Minard).
+
+```{r}
+#| label: fig-vis-minard
+#| fig-cap: "Classic visualizations - Napoleon's 1812 Russian campaign, redrawn after Charles Joseph Minard (1869). The width of the band is proportional to the number of men, given in thousands for some places. The lower graph gives the temperature during the retreat, in degrees Réaumur (one degree Réaumur is 1.25 degrees Celsius)."
+#| fig-alt: "A wide light orange band runs from Kowno in the west to Moscow in the east and becomes steadily narrower, from 340 to 100 thousand men. A thin black band returns from Moscow, falls from 50 to 28 thousand men at the Berezina and ends with 10 thousand. A line below shows the temperature falling to minus 30 degrees."
+#| fig-width: 10
+#| fig-height: 5.6
+#| out-width: "100%"
+#| code-fold: true
+# The package keeps two groups of the retreat apart after they joined at Bobr. We put them
+# together, as Minard did, with the numbers that he printed (50,000 before the river,
+# 28,000 after it, and 10,000 at the end).
+march <- Minard.troops |>
+  filter(!(group == 2 & direction == "R" & long < 29.2)) |>
+  mutate(survivors = case_when(
+    group == 1 & direction == "R" & long == 29.2 ~ 50000,
+    group == 1 & direction == "R" & long %in% c(28.5, 28.3) ~ 28000,
+    group == 1 & direction == "R" & long %in% c(24.2, 24.1) ~ 10000,
+    .default = survivors)) |>
+  group_by(group, direction) |>
+  mutate(xend = lead(long), yend = lead(lat)) |>      # each piece goes to the next position
+  ungroup() |>
+  filter(!is.na(xend))
+
+places <- tribble(~x, ~y, ~label,
+  24.4, 54.95, "340", 36.4, 55.95, "100", 29.0, 54.05, "50", 27.9, 54.10, "28", 23.8, 54.25, "10",
+  23.2, 54.95, "Kowno", 32.2, 55.2, "Smolensk", 37.6, 56.15, "Moscow", 28.5, 53.8, "Berezina")
+
+p_march <- ggplot(march) +
+  geom_segment(aes(long, lat, xend = xend, yend = yend, linewidth = survivors,
+                   colour = direction), lineend = "round") +
+  geom_text(data = places, aes(x, y, label = label), size = 4) +
+  scale_linewidth(range = c(0, 17), limits = c(0, 340000), guide = "none") +
+  scale_colour_manual(values = c(A = "#F0C592", R = "grey15"),
+                      labels = c("Advance", "Retreat"), name = NULL) +
+  guides(colour = guide_legend(override.aes = list(linewidth = 4))) +
+  coord_cartesian(xlim = c(22.9, 38.2)) + theme_void(base_size = 13) + theme(legend.position = "top")
+
+p_cold <- ggplot(Minard.temp, aes(long, temp)) + geom_line(colour = blue) + geom_point(colour = blue) +
+  coord_cartesian(xlim = c(22.9, 38.2)) +
+  labs(x = "Longitude (degrees east)", y = "Temperature")
+
+p_march / p_cold + plot_layout(heights = c(3, 1))
+```
+
+The chart shows the terrible losses of this campaign at a glance. By Minard's numbers, a force of 422,000 men entered Russia (the main army of 340,000 and two smaller groups) and only 10,000 returned. On the return trip the band falls from 50,000 to 28,000 men at the crossing of the Bérézina river under attack, a loss of `r round(100 * (50000 - 28000) / 50000)`%. "C'est la Bérézina" is a French expression used to describe a total disaster. Both graphs, by Nightingale and by Minard, are discussed in an article of The Economist [@econ].
+
+## Why is data visualization important? {#sec-vis-why}
+
+Specifically, data visualizations can help
+
+- understand your data
+- understand basic concepts
+- emphasize a message
+- build trust with your audience
+- clarify your story for others
+- inform or influence their decisions.
+
+**Poor data visualizations can do the opposite!**
+
+### Bar plots of averages
+
+As an example of an uninspired visualization, consider the frequently observed bar plot, which is a regular item in scientific publications. We use the `heights` data of the `dslabs` package, the self-reported heights in inches of `r sum(heights$sex == "Female")` women and `r sum(heights$sex == "Male")` men. The first chunk reduces these data to a mean and a standard error for each sex (the standard error measures the uncertainty of the mean, and not the variation between people). The second returns the common bar plot (avoiding any association with inferiority simply because it looks as if it was created with Excel).
+
+```{r}
+#| label: tbl-vis-heights
+#| tbl-cap: "Mean and standard error of the self-reported height, in inches."
+height_summary <- heights |>
+  group_by(sex) |>
+  summarise(mean = mean(height), se = sd(height) / sqrt(n()))
+
+height_summary |> kable(digits = 1, col.names = c("Sex", "Mean", "Standard error"))
+```
+
+```{r}
+#| label: fig-vis-bad
+#| fig-cap: "Poor presentation - bar plot of the mean height, with an error bar of one standard error."
+#| fig-alt: "Two solid blue bars on a grey background that start at zero. The bar for men is slightly higher than the bar for women. The error bars are almost invisible."
+#| fig-width: 5
+#| fig-height: 3.6
+#| out-width: "55%"
+ggplot(height_summary, aes(sex, mean)) +
+  geom_col(fill = "blue", colour = "black", width = 0.5) +
+  geom_errorbar(aes(ymin = mean, ymax = mean + se), width = 0.25) +
+  labs(x = "Sex", y = "Height in inches") +
+  theme(panel.background = element_rect(fill = "grey75"),
+        panel.grid.major.x = element_blank(), panel.grid.minor = element_blank(),
+        panel.grid.major.y = element_line(colour = "black"))
+```
+
+The next chunk takes the same data without any summary. In the histograms the height is the density, which makes the total area of the bars equal to 1 in each group, so that groups of different size can be compared. In the code this is `after_stat(density)`, a value that `ggplot2` calculates itself. It returns a histogram for each sex, and a box plot with every person as a point. The points are moved a little sideways at random, which is called jitter, so that they do not hide each other.
+
+```{r}
+#| label: fig-vis-better
+#| fig-cap: "Improved presentation of the same data. A, histograms. B, box plots with one point per person. The box holds the middle half of the data and the line in the box is the median."
+#| fig-alt: "Left, two histograms, one above the other, with the men shifted to the right of the women and a large overlap. Right, two box plots with all the individual points, including a few extreme heights in both groups."
+#| fig-width: 9.5
+#| fig-height: 4.2
+#| out-width: "100%"
+p_hist <- ggplot(heights, aes(height)) +
+  geom_histogram(aes(y = after_stat(density)), binwidth = 1, fill = blue, colour = "white") +
+  facet_grid(rows = vars(sex)) +            # one row per sex, on the same axis
+  labs(x = "Height in inches", y = "Density")
+
+set.seed(1)                                 # the jitter is random
+p_box <- ggplot(heights, aes(sex, height)) +
+  geom_boxplot(outlier.shape = NA) +        # the outliers are already shown as points
+  geom_jitter(width = 0.12, height = 0, alpha = 0.25, colour = blue) +
+  labs(x = "Sex", y = "Height in inches")
+
+p_hist + p_box + plot_annotation(tag_levels = "A")
+```
+
+@fig-vis-bad contains only the two means and two standard errors of @tbl-vis-heights. @fig-vis-better shows the shape of each distribution, the large overlap between women and men, the size of each group, and extreme values that need to be checked. Many different distributions can give the same bar plot, which is why Weissgerber and colleagues recommend showing the full data [@Weissgerber2015]. A bar is read by its length, so its axis should start at zero. If the axis is cut, small differences look large. Points and box plots are read by their position and do not have this restriction.
+
+### Pie charts
+
+As another example of an uninspired plot, consider the pie chart, which has been rightly criticized as being difficult to understand. We are effectively being asked to compare angles, and the areas subtended by them, rather than simply making comparisons along a common scale as in bar plots. In the experiments of Cleveland and McGill, people judged positions on a common scale more accurately than angles [@Cleveland1984].
+
+A well known example is a tilted three-dimensional pie chart that Steve Jobs showed in January 2008, with the shares of the smartphone market in the United States. Jobs [gave these shares](https://www.macrumors.com/2008/02/05/iphone-with-28-of-u-s-smartphone-marketshare-for-q4-2007/) for the third quarter of 2007. The [journalist Jack Schofield pointed out](https://www.inkl.com/news/lies-damn-lies-and-steve-jobs-keynotes) that the slice for Apple (19.5%) looked bigger than the slice for "Other" (21.2%). We can see how this happens. The chunk below takes the six percentages of the slide and draws them as a tilted pie with a thick edge and as a bar plot. It also adds up the coloured area of each slice.
+
+```{r}
+#| label: fig-vis-pie
+#| fig-cap: "The same six percentages, shares of the smartphone market in the United States in the third quarter of 2007. A, tilted three-dimensional pie chart. B, bar plot."
+#| fig-alt: "Left, a tilted pie chart with a thick front edge in which the Apple slice is at the front. Right, horizontal bars sorted by size, RIM 39.0, Other 21.2, Apple 19.5, Palm 9.8, Motorola 7.4 and Nokia 3.1 percent."
+#| fig-width: 9.5
+#| fig-height: 3.4
+#| out-width: "100%"
+#| code-fold: true
+phones <- tibble(company = c("RIM", "Apple", "Palm", "Motorola", "Nokia", "Other"),
+                 percent = c(39.0, 19.5, 9.8, 7.4, 3.1, 21.2)) |>
+  mutate(end = 2 * pi * cumsum(percent) / 100,      # angle where the slice ends
+         start = lag(end, default = 0))             # and where it starts, from 12 o'clock
+tilt <- 0.5                                         # height / width of the tilted circle
+edge <- 0.3                                         # thickness of the pie
+
+# slice_top() takes the two angles of a slice and returns the outline of its upper surface.
+slice_top <- function(company, start, end) {
+  a <- seq(start, end, length.out = 200)
+  tibble(company, x = c(0, sin(a)), y = c(0, tilt * cos(a)))
+}
+# slice_edge() returns the outline of the part of the edge that is visible,
+# which exists only at the front, between the angles pi/2 and 3*pi/2.
+slice_edge <- function(company, start, end) {
+  a1 <- max(start, pi / 2); a2 <- min(end, 3 * pi / 2)
+  if (a1 >= a2) return(NULL)
+  a <- seq(a1, a2, length.out = 200)
+  tibble(company, x = c(sin(a), rev(sin(a))), y = c(tilt * cos(a), rev(tilt * cos(a)) - edge))
+}
+slices <- select(phones, company, start, end)
+# pmap() applies a function to each row, and list_rbind() stacks the results in one table
+tops   <- pmap(slices, slice_top)  |> list_rbind()
+edges  <- pmap(slices, slice_edge) |> list_rbind()
+
+# polygon_area() takes the corners of a shape and returns its area (shoelace formula).
+polygon_area <- function(x, y) abs(sum(x * c(y[-1], y[1]) - c(x[-1], x[1]) * y)) / 2
+visible <- bind_rows(tops |> group_by(company) |> summarise(area = polygon_area(x, y)),
+                     edges |> group_by(company) |> summarise(area = polygon_area(x, y))) |>
+  group_by(company) |> summarise(area = sum(area)) |>
+  mutate(ink = 100 * area / sum(area))              # percentage of the coloured area
+
+phone_colours <- c(RIM = "#0072B2", Apple = "#009E73", Palm = "#E69F00",
+                   Motorola = "#D55E00", Nokia = "#CC79A7", Other = "#999999")
+pie_labels <- phones |>
+  mutate(mid = (start + end) / 2, x = 1.25 * sin(mid),
+         y = 1.25 * tilt * cos(mid) - ifelse(cos(mid) < 0, edge, 0))
+
+p_pie <- ggplot() +
+  geom_polygon(data = edges, aes(x, y, group = company, fill = company)) +
+  geom_polygon(data = edges, aes(x, y, group = company), fill = "black", alpha = 0.3) +
+  geom_polygon(data = tops, aes(x, y, group = company, fill = company),
+               colour = "white", linewidth = 0.3) +
+  geom_text(data = pie_labels, aes(x, y, label = company), size = 4) +
+  scale_fill_manual(values = phone_colours, guide = "none") +
+  coord_equal(xlim = c(-1.45, 1.4), ylim = c(-1, 0.72), clip = "off") + theme_void()
+
+p_bar <- ggplot(phones, aes(percent, reorder(company, percent), fill = company)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = paste0(fmt(percent), "%")), hjust = -0.15, size = 4) +
+  scale_fill_manual(values = phone_colours, guide = "none") +
+  scale_x_continuous(limits = c(0, 45)) +
+  labs(x = "Percentage of the market", y = NULL)
+
+p_pie + p_bar + plot_layout(widths = c(1.3, 1)) + plot_annotation(tag_levels = "A")
+```
+
+The next chunk compares the true percentages with the percentage of the coloured area in the tilted pie.
+
+```{r}
+#| label: tbl-vis-pie
+#| tbl-cap: "True percentage of each company, and percentage of the coloured area that its slice occupies in the tilted pie chart."
+phones |>
+  left_join(visible, by = "company") |>
+  arrange(desc(percent)) |>
+  transmute(Company = company, `True percentage` = fmt(percent),
+            `Percentage of the coloured area` = fmt(ink)) |>
+  kable(align = "lrr")
+```
+
+```{r}
+#| label: vis-pie-numbers
+#| include: false
+ink <- setNames(visible$ink, visible$company)
+```
+
+Tilting the circle does not change the relative areas of the upper surfaces, but it distorts the angles. The thick edge then adds colour only to the slices at the front. With the tilt and thickness that we chose, the slice for Apple in @tbl-vis-pie occupies `r fmt(ink["Apple"])`% of the coloured area and "Other" only `r fmt(ink["Other"])`%, although the true order is the reverse. Notwithstanding the presence of Steve Jobs with the original pie chart, which visualization in @fig-vis-pie is easiest to understand?
+
+In contrast, if you have any doubts about the power of excellent visualizations, you **must** watch this [video](https://www.youtube.com/watch?v=Z8t4k0Q8e8Y) by [Hans Rosling](https://en.wikipedia.org/wiki/Hans_Rosling). Leaving aside his fabulous and infectious enthusiasm (who wouldn't want to be a global health data scientist after watching this), the knowledge transfer from his data visualizations is simply amazing.
+
+## Creating an effective and professional appearing graph {#sec-vis-gapminder}
+
+Rosling's graph shows the income and the life expectancy of the countries of the world as bubbles. It certainly is of professional quality. Can we produce one like it? If the first plot we produce is of this quality, it will hopefully inspire us to realize what we can accomplish with data visualizations using `R`. While this may rightly not completely dispel the notion that a definite learning curve is associated with `R`, it certainly suggests that it can be manageable.
+
+### The grammar of graphics
+
+The letters "gg" in `ggplot2` stand for the grammar of graphics. Every graph is a sentence made of the same few parts, and each part is added with a `+` [@Wickham2010]. @tbl-vis-grammar lists the parts that we need.
+
+| Part | Question that it answers | Example in this chapter |
+|:-----|:------------------------|:------------------------|
+| Data | Which data frame? | `ggplot(dat, ...)` |
+| Aesthetics, `aes()` | Which variable goes to which visual property (x, y, colour, size)? | `aes(x = gdpPercap, y = lifeExp)` |
+| Geom | Which shape is drawn for each row? | `geom_point()`, `geom_histogram()`, `geom_boxplot()` |
+| Stat | Which calculation is made before drawing? | `stat_smooth()`, a regression line |
+| Scale | How are the values translated into positions, colours and sizes? | `scale_x_continuous()`, `scale_size_area()` |
+| Facet | Is the graph repeated for subgroups? | `facet_grid(cols = vars(year))` |
+| Labels and theme | Titles, fonts and background | `labs()`, `theme_minimal()` |
+
+: The parts of a graph in `ggplot2`. {#tbl-vis-grammar}
+
+The Gapminder data are available in two `R` packages. The `gapminder` package has data for 142 countries every 5 years from 1952 to 2007, with the gross domestic product (GDP) per person already calculated and corrected for inflation and for the prices in each country. The `dslabs` package has more countries and variables, every year from 1960 to 2016, but its GDP is not on the same scale. It gives much lower values for poorer countries, $670 per person for India in 2007 against $2,452 in the first package. We use the first for the graph and the second later. Because both data sets are called `gapminder`, we write `gapminder::gapminder` for the first one.
+
+The next chunk keeps the data for 2007 and builds the graph in four steps, so that you can see in @fig-vis-steps what each part adds. The last step adds a regression line, which is the line that best fits the points.
+
+```{r}
+#| label: fig-vis-steps
+#| fig-cap: "A graph built in four steps, with data for 142 countries in 2007."
+#| fig-alt: "Four panels. The first has only two empty axes. The second has black points. In the third the points have a colour for the continent and a size for the population. The fourth also has a dotted curve that rises quickly and then flattens."
+#| fig-width: 9.5
+#| fig-height: 7
+#| out-width: "100%"
+dat <- gapminder::gapminder |> filter(year == 2007)      # one row per country
+
+step1 <- ggplot(dat, aes(x = gdpPercap, y = lifeExp))    # data and axes only
+step2 <- step1 + geom_point()                            # one point per country
+step3 <- step1 +                                         # colour and size carry information
+  geom_point(aes(size = pop, colour = continent), alpha = 0.5) +
+  scale_size_area(guide = "none", max_size = 10) +
+  scale_colour_manual(values = continent_colours)
+step4 <- step3 +                                         # a regression line
+  stat_smooth(formula = y ~ log10(x), method = "lm", se = FALSE,
+              linewidth = 0.5, colour = "black", linetype = "dotted")
+
+# a list of parts can also be added to a graph
+legend_below <- list(theme(legend.position = "bottom"), guides(colour = guide_legend(nrow = 2)))
+
+(step1 + ggtitle("1. Data and aesthetics")) + (step2 + ggtitle("2. Add a geom")) +
+  (step3 + labs(title = "3. Add colour and size", colour = NULL) + legend_below) +
+  (step4 + labs(title = "4. Add a stat", colour = NULL) + legend_below)
+```
+
+Step 1 shows that `ggplot()` alone draws only the axes. In step 3 the size and the colour are inside `aes()` because they depend on variables in the data. The transparency (`alpha = 0.5`) is outside `aes()` because it is the same for all points.
+
+### The complete graph
+
+Here is the complete code, with the scales, labels and theme.
+
+```{r}
+#| label: fig-vis-gapminder
+#| fig-cap: "Life expectancy and GDP per person in 142 countries in 2007. The area of each bubble is proportional to the population. The dotted line is a linear regression of life expectancy on the logarithm of GDP per person, with each country counted equally."
+#| fig-alt: "Bubble chart. Life expectancy rises steeply with GDP per person up to about 10,000 dollars and then slowly. Most African countries are at the lower left and most European countries at the upper right."
+#| fig-width: 8
+#| fig-height: 5.5
+#| out-width: "95%"
+un_graph <- ggplot(dat, aes(x = gdpPercap, y = lifeExp)) +
+  geom_point(aes(size = pop, colour = continent), alpha = 0.5) +
+  stat_smooth(formula = y ~ log10(x), method = "lm", se = FALSE,
+              linewidth = 0.5, colour = "black", linetype = "dotted") +
+  scale_size_area(guide = "none", max_size = 15) +
+  scale_x_continuous(labels = scales::label_dollar(), breaks = seq(0, 50000, by = 10000)) +
+  scale_colour_manual(values = continent_colours, name = NULL) +
+  labs(x = "GDP per person (inflation-adjusted international dollars)",
+       y = "Life expectancy at birth (years)",
+       title = "Gapminder data from 2007", caption = "Data from the gapminder package") +
+  guides(colour = guide_legend(override.aes = list(size = 4))) +  # larger dots in the legend
+  theme_minimal(base_size = 13)              # not needed here, as we set it at the start
+
+un_graph
+# to save your figure
+# ggsave("un_graph.png", un_graph, width = 8, height = 5.5, dpi = 300)
+```
+
+The code can be understood as follows.
+
+1. We load the data, which are available in both the `gapminder` and the `dslabs` packages.
+2. As these data exist every 5 years from 1952 to 2007, we have selected only the 2007 data.
+3. Graphing uses the `ggplot()` function from the `ggplot2` package.
+4. The `ggplot()` function first requires a data argument, in the form of a data frame.
+5. The next argument is `aes()`, for aesthetics, and identifies the x and y variable names from the data frame.
+6. In `R` any task, such as identifying variable names, can usually be accomplished in several ways, for example `names(dat)`, `str(dat)`, `glimpse(dat)` or `head(dat)`.
+7. Output is layered onto the graphical surface, beginning here with the data points (`geom_point()`), with colour assigned according to `continent` and size according to the population, followed by a regression line (`stat_smooth()`).
+8. The scales translate the values into what we see. `scale_size_area()` makes the area of the bubble, and not its diameter, proportional to the population. `guide = "none"` removes the legend for size.
+9. Next, purely aesthetic details such as a title, legends and a theme are added. As a beginner, and even as a more advanced user, it is not necessary to memorize all the possible formatting options, as quick and accessible [online resources](https://ggplot2.tidyverse.org) are available to add these final refinements to your graphs.
+
+### Choosing the scale of the axis
+
+In @fig-vis-gapminder the poor countries are squeezed together at the left. Rosling used a logarithmic axis for income, on which each equal step is a multiplication and not an addition. The next chunk draws the same graph with `scale_x_log10()`. The formula of the regression line changes too, from `y ~ log10(x)` to `y ~ x`, because `ggplot2` transforms the axis first and calculates the line afterwards.
+
+```{r}
+#| label: fig-vis-log
+#| fig-cap: "The same data as in the previous graph with a logarithmic axis for GDP per person."
+#| fig-alt: "Bubble chart with a logarithmic horizontal axis. The bubbles are spread evenly and follow a rising straight dotted line, with several African countries far below the line."
+#| fig-width: 8
+#| fig-height: 5
+#| out-width: "90%"
+ggplot(dat, aes(x = gdpPercap, y = lifeExp)) +
+  geom_point(aes(size = pop, colour = continent), alpha = 0.5) +
+  stat_smooth(formula = y ~ x, method = "lm", se = FALSE,
+              linewidth = 0.5, colour = "black", linetype = "dotted") +
+  scale_size_area(guide = "none", max_size = 15) +
+  scale_x_log10(labels = scales::label_dollar(accuracy = 1),
+                breaks = c(300, 1000, 3000, 10000, 30000)) +
+  scale_colour_manual(values = continent_colours, name = NULL) +
+  labs(x = "GDP per person (international dollars, logarithmic axis)",
+       y = "Life expectancy at birth (years)") +
+  guides(colour = guide_legend(override.aes = list(size = 4)))
+```
+
+The same regression can be done outside the graph, with `lm()`. The chunk returns its slope.
+
+```{r}
+#| label: tbl-vis-slope
+#| tbl-cap: "Linear regression of life expectancy on the base 10 logarithm of GDP per person, 142 countries, 2007."
+fit_log <- lm(lifeExp ~ log10(gdpPercap), data = dat)
+tibble(Quantity = c("Difference in life expectancy for a GDP that is 10 times higher (years)",
+                    "R squared (share of the variation that the line explains)"),
+       Value = c(fmt(coef(fit_log)[2]), fmt(summary(fit_log)$r.squared, 2))) |>
+  kable(align = "lr")
+```
+
+The fitted curve of @fig-vis-gapminder is now drawn as a straight line in @fig-vis-log, because we fitted the logarithm in both graphs. This does not prove that the true relation is linear, and several African countries are far below the line. A country with a GDP per person that is ten times higher has on average a life expectancy that is `r fmt(coef(fit_log)[2])` years longer (@tbl-vis-slope). This is an association between countries, and not the effect of income on a person. Neither axis is wrong. They answer different questions, so write clearly in the text or on the axis which one is used.
+
+### An animated graph
+
+Using the `gganimate` package, a fully animated graph can be made with the code below. The input is now the complete data set, from 1952 to 2007, and the output is one image per moment in time, joined in a file that plays as a short film. The code takes some time to run and needs the additional package `gifski`, so it is shown but not run here. @fig-vis-animated was made with the same graph.
+
+```{r}
+#| label: vis-animated-code
+#| eval: false
+# The film in the book was made with ggplot2 3.4.4 and gganimate 1.0.8. Its images were joined
+# with the program ffmpeg and not with gifski. gganimate 1.0.8 gave empty images with
+# ggplot2 4.0.5, and we have not tested the code with newer versions of gganimate.
+library(gganimate)
+un_plot <- ggplot(gapminder::gapminder, aes(x = gdpPercap, y = lifeExp)) +
+  geom_point(aes(size = pop, colour = continent, group = country), alpha = 0.5) +
+  stat_smooth(formula = y ~ log10(x), method = "lm", se = FALSE,
+              linewidth = 0.5, colour = "black", linetype = "dotted") +
+  scale_size_area(guide = "none", max_size = 15) +
+  scale_x_continuous(labels = scales::label_dollar()) +
+  scale_colour_manual(values = continent_colours, name = NULL) +
+  guides(colour = guide_legend(override.aes = list(size = 4))) +
+  theme_minimal(base_size = 13) +
+  # gganimate code
+  labs(x = "GDP per person (inflation-adjusted international dollars)",
+       y = "Life expectancy at birth (years)",
+       title = "Year {frame_time}", caption = "Data from the gapminder package") +
+  transition_time(year) +      # year decides which data are shown at each moment
+  ease_aes("linear") +         # constant speed between two years with data
+  enter_fade() + exit_fade()   # countries that appear or disappear would fade in or out
+
+animate(un_plot, nframes = 100, fps = 10, width = 750, height = 450)
+# anim_save("gapminder.gif")
+```
+
+```{r}
+#| label: fig-vis-animated
+#| echo: false
+#| out-width: "95%"
+#| fig-cap: "Animated graph of life expectancy and GDP per person, from 1952 to 2007. Data exist every 5 years, and the positions between these years are interpolated."
+#| fig-alt: "Animation in which the bubbles for the countries move upward and to the right between 1952 and 2007, the African countries less than the others."
+knitr::include_graphics("images/vis_gapminder.gif")
+```
+
+`group = country` tells `gganimate` that the points of the same country in two years belong together, so that each bubble moves instead of jumping to another country.
+
+## A quiz to test our beliefs {#sec-vis-quiz}
+
+While we are considering this international data source, let's see how you do with a simple quiz. The pairs of countries are those used by Irizarry [@Irizarry2019], who took the idea from Rosling.
+
+Q1. Which country in each pair has the higher child mortality (2015)? We will use infant mortality as a substitute, since it is in our data.
+
+Q2. Which pairs of countries are most similar?
+
+- Sri Lanka or Turkey
+- Poland or South Korea
+- Malaysia or Russia
+- Pakistan or Vietnam
+- Thailand or South Africa
+
+Now, as it is unlikely that you have actual knowledge of country specific mortality data, most individuals will attempt to employ some heuristic, a simple rule of thumb, to help answer the questions. One such heuristic would say *"European countries have lower child mortality than non-European countries"*. Following that heuristic, and counting Turkey as European, our answers to Q1 might be Sri Lanka, South Korea and Malaysia. The heuristic has no answer for the last two pairs. As all four of their countries are non-European, we would answer Q2 with Pakistan and Vietnam, and Thailand and South Africa.
+
+Fortunately, we can do better by analyzing the `gapminder` data set of the `dslabs` package. It contains infant mortality, the number of deaths before the age of one year per 1,000 live births. The function in the next chunk takes the names of two countries and returns one row with their infant mortality in 2015. We then apply it to the five pairs with `map2()`, which takes the first country of each pair from one list and the second from another.
+
+```{r}
+#| label: tbl-vis-quiz
+#| tbl-cap: "Infant mortality per 1,000 live births in 2015 for the five pairs of countries."
+# compare_2() takes two country names, looks up their infant mortality in 2015,
+# and returns the two rates, the country with the higher rate and the ratio of the rates.
+compare_2 <- function(x, y) {
+  rates <- dslabs::gapminder |> filter(year == 2015, country %in% c(x, y))
+  rate_x <- rates$infant_mortality[rates$country == x]
+  rate_y <- rates$infant_mortality[rates$country == y]
+  tibble(Pair = paste(x, "and", y), `First country` = rate_x, `Second country` = rate_y,
+         `Higher mortality` = ifelse(rate_x > rate_y, x, y),
+         `Ratio, higher / lower` = max(rate_x, rate_y) / min(rate_x, rate_y))
+}
+
+quiz <- map2(c("Sri Lanka", "Poland", "Malaysia", "Pakistan", "Thailand"),
+             c("Turkey", "South Korea", "Russia", "Vietnam", "South Africa"),
+             compare_2) |>
+  list_rbind()                              # stacks the five rows in one table
+kable(quiz, digits = 1)
+```
+
+If we were merely ignorant and tossed a coin for Q1, we would expect to get 2.5 of the 5 answers right, and 1.5 of the first 3. If we followed our heuristic we got none of the first 3 right. (If we count Turkey as Asian, the heuristic has an answer for only 2 pairs, and both are wrong.) The two pairs that we judged to be most similar are in fact the most different, with a ratio of `r fmt(quiz[[5]][4])` and `r fmt(quiz[[5]][5])` (@tbl-vis-quiz). This implies that we are more than simply ignorant but actually misinformed!
+
+We can use the same data set to query our heuristic about better survival in European countries. The next chunk takes the European and Asian countries in four years and returns two rows of graphs, with infant mortality and life expectancy against fertility, the average number of children per woman (@fig-vis-europe). These data place Turkey in Asia, so here it is an Asian country, while the `gapminder` package used before places it in Europe. `facet_grid()` draws one panel per year, all with the same axes.
+
+```{r}
+#| label: fig-vis-europe
+#| fig-cap: "Infant mortality (A) and life expectancy (B) against fertility in the countries of Asia and Europe, 1962 to 2012. Each point is a country."
+#| fig-alt: "Two rows of four panels. In 1962 the points of the European countries are in a tight group with low mortality and long life, and the Asian countries are widely spread with higher mortality. By 2012 the Asian points have moved toward the European group and the two groups overlap."
+#| fig-width: 9.5
+#| fig-height: 7
+#| out-width: "100%"
+asia_europe <- dslabs::gapminder |>
+  filter(continent %in% c("Asia", "Europe"), year %in% c(1962, 1980, 1990, 2012))
+
+p_infant <- ggplot(asia_europe, aes(fertility, infant_mortality, colour = continent)) +
+  geom_point(aes(shape = continent), alpha = 0.7, na.rm = TRUE) +   # countries without data are left out
+  facet_grid(cols = vars(year)) +
+  scale_colour_manual(values = continent_colours, name = NULL) +
+  scale_shape_manual(values = c(Asia = 16, Europe = 17), name = NULL) +
+  labs(x = "Children per woman", y = "Infant deaths per 1,000 births",
+       title = "Infant mortality over time") +
+  theme_bw()
+
+p_life <- p_infant +                                # same graph with another y variable
+  aes(y = life_expectancy) +
+  labs(y = "Life expectancy (years)", title = "Life expectancy over time")
+
+(p_infant + theme(legend.position = "none")) / (p_life + theme(legend.position = "bottom")) +
+  plot_annotation(tag_levels = "A")         # one legend, below the second graph
+```
+
+The next chunk puts numbers on this figure, in @tbl-vis-heuristic. For each year it calculates the median infant mortality in both continents. It also calculates how often the heuristic is right if we pick one European and one Asian country at random.
+
+```{r}
+#| label: tbl-vis-heuristic
+#| tbl-cap: "Median infant mortality per 1,000 live births, and the percentage of all pairs of one European and one Asian country in which the European country does better. A tie counts as one half."
+# percent_better() takes the values of Europe and Asia, compares every European country
+# with every Asian country, and returns the percentage of pairs won by Europe.
+percent_better <- function(europe, asia) {
+  # outer() takes two lists and returns a table with the difference for every possible pair
+  difference <- outer(europe, asia, "-")            # positive if Europe is higher
+  100 * (mean(difference > 0, na.rm = TRUE) + 0.5 * mean(difference == 0, na.rm = TRUE))
+}
+
+heuristic <- asia_europe |>
+  group_by(Year = year) |>
+  summarise(
+    n_asia   = sum(continent == "Asia" & !is.na(infant_mortality)),
+    n_europe = sum(continent == "Europe" & !is.na(infant_mortality)),
+    m_asia   = median(infant_mortality[continent == "Asia"], na.rm = TRUE),
+    m_europe = median(infant_mortality[continent == "Europe"], na.rm = TRUE),
+    # the minus sign is needed because a low infant mortality is better
+    infant = percent_better(-infant_mortality[continent == "Europe"],
+                            -infant_mortality[continent == "Asia"]),
+    life   = percent_better(life_expectancy[continent == "Europe"],
+                            life_expectancy[continent == "Asia"]))
+heuristic |>
+  transmute(Year, `Median, Asia (countries)` = paste0(fmt(m_asia), " (", n_asia, ")"),
+            `Median, Europe (countries)` = paste0(fmt(m_europe), " (", n_europe, ")"),
+            `Europe better, infant mortality` = paste0(fmt(infant, 0), "%"),
+            `Europe better, life expectancy` = paste0(fmt(life, 0), "%")) |>
+  kable(align = "rrrrr")
+```
+
+These results show that the heuristic of better infant survival and overall life expectancy among European countries was true for almost all pairs of countries 60 years ago. It is no longer as true today. The two groups now overlap, and for life expectancy the rule is right for `r fmt(heuristic$life[4], 0)`% of the pairs in 2012 against `r fmt(heuristic$life[1], 0)`% in 1962. For infant mortality it is still right for `r fmt(heuristic$infant[4], 0)`% of the pairs. The absolute gap between the medians is much smaller, `r fmt(heuristic$m_asia[4] - heuristic$m_europe[4])` against `r fmt(heuristic$m_asia[1] - heuristic$m_europe[1])` infant deaths per 1,000 births, although the ratio of the medians has hardly changed (`r fmt(heuristic$m_asia[1] / heuristic$m_europe[1])` in 1962 and `r fmt(heuristic$m_asia[4] / heuristic$m_europe[4])` in 2012). The rule failed in our quiz because the pairs were chosen as exceptions. Many Asian countries have no infant mortality data for 1962, so the first row is less certain. This underlines the need to continually question our baseline assumptions.
+
+## Graphical choices {#sec-vis-choices}
+
+Visualizations play an important role in understanding the data, exploring the data, and interpreting the data. The most common visualization methods are
+
+- histograms, for the distribution of one continuous variable
+- scatterplots, for the relation between two continuous variables
+- box plots, for the comparison of a continuous variable between groups
+- survival curves (Kaplan-Meier), for the time to an event (see @sec-meas)
+- heatmaps, tables in which a colour replaces the number, and many more.
+
+A graph can provide a quick interpretation of the data and orient more in depth analyses. The next chunk draws the four graphs of @fig-vis-quick from the `dslabs` data, and the title of each gives the message that a reader can grasp in a second. The first uses the 2012 Gapminder data, the second and the fourth the population and the gun murders of the states of the USA in 2010, and the third the heights.
+
+```{r}
+#| label: fig-vis-quick
+#| fig-cap: "Data visualization for a quick understanding of data. A, infant mortality and fertility by country in 2012. B, population of the states of the USA and the District of Columbia in 2010. C, self-reported heights. D, gun murders per 100,000 people in 2010, with the South as defined by the Census Bureau. The District of Columbia has the highest rate (16.5) but is too small to see."
+#| fig-alt: "Four panels. A scatterplot with a rising cloud of points, a histogram with a long tail to the right, two box plots with the men higher than the women, and a map of the United States in which the lowest rates are mostly in northern states. The highest are in Louisiana, Missouri and Maryland."
+#| fig-width: 10
+#| fig-height: 7
+#| out-width: "100%"
+q1 <- dslabs::gapminder |>
+  filter(year == 2012, !is.na(infant_mortality), !is.na(fertility)) |>
+  ggplot(aes(fertility, infant_mortality)) + geom_point(alpha = 0.6, colour = blue) +
+  labs(x = "Children per woman", y = "Infant deaths per 1,000 births", title = "The variables are related")
+
+q2 <- ggplot(murders, aes(population / 1e6)) +
+  geom_histogram(binwidth = 2, boundary = 0, fill = blue, colour = "white") +
+  labs(x = "Population (millions)", y = "Number of states", title = "The distribution is skewed")
+
+q3 <- ggplot(heights, aes(sex, height)) + geom_boxplot(fill = sky) +
+  labs(x = NULL, y = "Height (inches)", title = "The groups differ in height")
+
+murder_rate <- murders |> mutate(region = tolower(state), rate = 1e5 * total / population)
+q4 <- map_data("state") |>                         # borders of the 48 contiguous states
+  left_join(select(murder_rate, region, rate), by = "region") |>
+  ggplot(aes(long, lat, group = group, fill = rate)) +
+  geom_polygon(colour = "white", linewidth = 0.2) +
+  scale_fill_viridis_b(breaks = c(1, 2, 3, 4, 5), direction = -1, name = NULL) +
+  coord_quickmap() + theme_void(base_size = 13) + labs(title = "Rates are higher in the South")
+
+(q1 + q2) / (q3 + q4) + plot_annotation(tag_levels = "A")
+```
+
+### A histogram that reveals a problem
+
+Consider this story from the [New York Times](https://www.nytimes.com/2011/02/19/nyregion/19schools.html) about the scoring of high school leaving exams, where 65 is the passing grade. The numbers of exams with each score in the five most common exams of 2010 are in the `dslabs` package. The next chunk adds the five exams together and draws the number of exams for each score. A student can sit several exams.
+
+```{r}
+#| label: fig-vis-regents
+#| fig-cap: "Scores of New York City high school leaving exams (Regents exams) in 2010, five subjects together. The passing score of 65 is in orange. Not every score is possible in every exam, which explains part of the irregularity. Data from the New York City Department of Education, in the dslabs package."
+#| fig-alt: "Histogram of scores from 0 to 99. The number of exams rises to about 14,000 between 55 and 60, falls to less than 1,000 at 64, and jumps to about 34,000 at 65."
+#| fig-width: 8.5
+#| fig-height: 4.3
+#| out-width: "95%"
+regents <- nyc_regents_scores |>
+  filter(!is.na(score)) |>                          # one row has counts without a score
+  pivot_longer(-score, names_to = "subject", values_to = "exams") |>
+  group_by(score) |>
+  summarise(exams = sum(exams, na.rm = TRUE)) # impossible scores are missing
+
+ggplot(regents, aes(score, exams, fill = score == 65)) +
+  geom_col(width = 0.85) +
+  scale_fill_manual(values = c(`FALSE` = blue, `TRUE` = orange), guide = "none") +
+  scale_x_continuous(breaks = c(seq(0, 60, 10), 65, seq(70, 100, 10))) +
+  scale_y_continuous(labels = scales::label_comma()) +
+  labs(x = "Score", y = "Number of exams")
+```
+
+The next chunk takes the same counts and returns the usual summaries next to the counts around the passing score.
+
+```{r}
+#| label: tbl-vis-regents
+#| tbl-cap: "Summary of the exam scores, and number of exams with a score near 65."
+at65  <- regents$exams[regents$score == 65]
+below <- regents$exams[regents$score %in% 61:64]
+all_scores <- rep(regents$score, regents$exams)    # one value per exam
+
+tibble(Quantity = c("Mean score", "Standard deviation", "Median score", "Percentage passing",
+                    "Exams with a score of 61, 62, 63 or 64", "Average of these four scores",
+                    "Exams with a score of 65"),
+       Value = c(fmt(mean(all_scores)), fmt(sd(all_scores)), median(all_scores),
+                 paste0(fmt(100 * mean(all_scores >= 65), 0), "%"),
+                 fmt(sum(below), 0), fmt(mean(below), 0), fmt(at65, 0))) |>
+  kable(align = "lr")
+```
+
+@fig-vis-regents and @tbl-vis-regents show important abnormalities. A score of exactly 65 is `r fmt(at65 / mean(below))` times as frequent as the average of the four scores from 61 to 64. This leaves a suspicion that grading may not be completely unbiased. Simply reporting the mean, median, standard deviation, percentage passing or any other usual summary would not have detected the strangeness of the data.
+
+### Combining graphs
+
+Graphs can also be combined to provide further insights into the data. The following is a graph in the style of one in the excellent book The Art of Statistics by David Spiegelhalter [@Spiegelhalter2019]. It shows the gender and the timing of the 215 confirmed victims of the mass murderer Dr. Harold Shipman. The data come from the [files of the book](https://github.com/dspiegel29/ArtofStatistics), which can be used under the MIT licence. We removed the names, and corrected the gender of seven men who were coded as women. The corrected counts, 171 women and 44 men, agree with the public inquiry [@Dyer2002].
+
+The next chunk takes the date of death, the age and the gender of each victim. It returns @fig-vis-shipman, a scatter plot with a histogram on two of its sides, assembled with the `patchwork` package.
+
+```{r}
+#| label: fig-vis-shipman
+#| fig-cap: "Age and date of death of the 215 confirmed victims of Harold Shipman, with histograms of the dates (top) and of the ages (right). The bars are numbers of victims, one bar per year at the top and per 2 years of age at the right. Data from Spiegelhalter, The Art of Statistics, with the gender corrected."
+#| fig-alt: "Scatterplot of age against year of death from 1975 to 1998, with orange points for women and blue triangles for men. Most points are between 65 and 90 years. There are no points in 1991 and most of 1992, and the points are densest from 1995."
+#| fig-width: 8.5
+#| fig-height: 6.5
+#| out-width: "90%"
+victims <- read.csv("data/shipman_victims.csv") |>
+  mutate(date = as.Date(date))
+
+p_scatter <- ggplot(victims, aes(date, age, colour = gender, shape = gender)) +
+  geom_point(alpha = 0.8, size = 2) +
+  scale_colour_manual(values = c(Women = orange, Men = blue), name = NULL) +
+  scale_shape_manual(values = c(Women = 16, Men = 17), name = NULL) +
+  scale_x_date(breaks = as.Date(paste0(seq(1975, 1995, 5), "-01-01")), date_labels = "%Y",
+               limits = as.Date(c("1974-06-01", "1999-01-01"))) +
+  scale_y_continuous(limits = c(38, 96)) +
+  labs(x = "Year of death", y = "Age (years)") +
+  theme(legend.position = "bottom")
+
+p_top <- ggplot(victims, aes(date)) +
+  geom_histogram(breaks = as.Date(paste0(1975:1999, "-01-01")), fill = "grey50", colour = "white") +
+  scale_x_date(limits = as.Date(c("1974-06-01", "1999-01-01"))) + theme_void()
+
+p_side <- ggplot(victims, aes(y = age)) +           # a histogram on its side
+  geom_histogram(binwidth = 2, boundary = 40, fill = "grey50", colour = "white") +
+  scale_y_continuous(limits = c(38, 96)) + theme_void()
+
+# the empty space in the corner is made by plot_spacer()
+p_top + plot_spacer() + p_scatter + p_side +
+  plot_layout(ncol = 2, widths = c(5, 1), heights = c(1, 5))
+```
+
+The next chunk gives the numbers behind the graph, before and after its largest recent gap.
+
+```{r}
+#| label: tbl-vis-shipman
+#| tbl-cap: "Victims before and after the gap around 1992."
+victims |>
+  mutate(Period = ifelse(date < as.Date("1992-01-01"), "Before the gap", "After the gap")) |>
+  arrange(date) |>
+  group_by(Period = factor(Period, levels = c("Before the gap", "After the gap"))) |>
+  summarise(First = format(min(date), "%B %Y"), Last = format(max(date), "%B %Y"),
+            Victims = n(), Women = sum(gender == "Women"), `Median age` = median(age),
+            `Under 60 years` = sum(age < 60)) |>
+  kable()
+```
+
+Together with @tbl-vis-shipman, this enables a quick appreciation that
+
+1. the victims were more often women (171 of 215, or `r fmt(100 * mean(victims$gender == "Women"), 0)`%)
+2. they were mostly older, but some were younger, `r sum(victims$age < 60)` of the 215 being less than 60 years old
+3. a gap occurred around 1992, with no victim between December 1990 and October 1992
+4. there were increased murders in later years, almost twice as many in the six years after the gap as in the sixteen years before it.
+
+Shipman left a group practice in 1992 to work alone. The graph does not tell us this, but it tells us where to look.
+
+Fortunately, most datasets that we will examine are not this gruesome.
+
+## Example - A modern version of the "Ghost Map" {#sec-vis-ghostmap}
+
+Dr. John Snow (1813-1858) was a famous British physician and is widely recognized as a legendary figure in the history of public health and a leading pioneer in the development of anesthesia. As a leading advocate of both anesthesia and hygienic practices in medicine, he not only experimented with ether and chloroform but also designed a mask and a method to administer them. He personally administered chloroform to Queen Victoria during the births of her eighth and ninth children, in 1853 and 1857, which contributed to a growing public acceptance of the use of anesthetics during childbirth [@Snowise2023]. In the realm of public health, Snow is especially known for his work on the transmission of cholera during the epidemics that occurred regularly in 19th century London. These were generally believed to be brought in by merchant marine trade and exacerbated by overcrowding (the 1851 census counted more than 2.3 million people in London) and unsanitary streets.
+
+Snow's actions in identifying the source of the 1854 Soho cholera outbreak are masterfully told in the excellent book [The Ghost Map](https://penguinrandomhouse.ca/books/295522/the-ghost-map-by-steven-johnson/9781594482694) by Steven Johnson. The book illustrates the importance of "shoe leather" epidemiology in establishing the water transmission theory of cholera, and the difficulties in overcoming the [confirmation bias](https://en.wikipedia.org/wiki/Confirmation_bias) supporting the prevalent miasma theory of transmission, that disease came from bad air. Final recognition of the correctness of Snow's theory was hard earned, as his research on cholera had been criticized in the medical press, including a hostile editorial in the Lancet in 1855. The Lancet's short obituary of Snow in 1858 did not mention cholera, and the journal published a correction 155 years later [@Hempel2013]. A philistine might say this is but an early example of an ongoing problem with peer review publishing in august medical journals (more modern examples will be forthcoming in later chapters).
+
+John Snow is now recognized as one of the founders of modern epidemiology, and he made use of data visualization to strengthen his message. He [showed a map of the deaths](https://epi-snow.ph.ucla.edu/Stream2_BSPoutbreak_f.html) to the Epidemiological Society of London in December 1854, about three months after the outbreak, and published it in 1855 in the second edition of his book on cholera [@Snow1855]. A corrected version, with the pump moved a few metres to its true position, appeared later in 1855 in the report of the parish inquiry. The map is now often called the Ghost Map, after Johnson's book. More details on the history of the 1854 Broad Street cholera outbreak are found [here](https://en.wikipedia.org/wiki/1854_Broad_Street_cholera_outbreak).
+
+@fig-vis-ghost is John Snow's original map.
+
+```{r}
+#| label: fig-vis-ghost
+#| echo: false
+#| out-width: "90%"
+#| fig-cap: "Classic epidemiology visualizations - John Snow's map of the deaths from cholera around Broad Street, 1855. Each small black bar is a death. Public domain."
+#| fig-alt: "Historical street map of Soho in London. Stacks of small black bars, one for each death, are concentrated around the pump in Broad Street."
+knitr::include_graphics("images/ghost_map.png")
+```
+
+When many deaths are associated with a single street address, they are "stacked" in a line away from the street so that they are more easily visualized. The map has been digitized, and the data are found in the `HistData` package. `Snow.deaths` has 578 rows, one for each death on the map, and 3 variables, a case number in arbitrary order and the x and y coordinates of the death. Two other data sets, `Snow.streets` and `Snow.pumps`, have the coordinates of the streets and of 13 pumps. The next chunk takes these three data sets and returns Snow's map as a `ggplot2` figure, @fig-vis-snow. One unit of the coordinates is about 55 metres. The help page of the package says 100, but the distances between the pumps in the modern files below show that this is too large.
+
+```{r}
+#| label: fig-vis-snow
+#| fig-cap: "Snow's map redrawn from the coordinates in the HistData package. Each orange point is a death and each blue triangle is a pump."
+#| fig-alt: "Street map drawn with grey lines. Orange points for the 578 deaths are concentrated around the blue triangle of the Broad Street pump in the centre. The other twelve pumps have few deaths near them."
+#| fig-width: 7.5
+#| fig-height: 7
+#| out-width: "85%"
+broad_street <- filter(Snow.pumps, label == "Broad St")
+
+ggplot() +
+  # group = street joins the points of one street and not those of different streets
+  geom_path(data = Snow.streets, aes(x, y, group = street), colour = "grey70") +
+  geom_point(data = Snow.deaths, aes(x, y), colour = orange, size = 0.9) +
+  geom_point(data = Snow.pumps, aes(x, y), colour = blue, shape = 17, size = 3) +
+  # the label is in an empty area, with a line to the pump
+  geom_segment(data = broad_street, aes(x, y, xend = 6.6, yend = 9.2), colour = "grey20") +
+  annotate("label", x = 6.6, y = 9.2, label = "Broad Street pump", size = 4, fill = "white") +
+  coord_equal() +                            # one unit has the same length on both axes
+  theme_void()
+```
+
+### Using modern Geographic Information System mapping
+
+The same map can be placed on a modern map. The 2021 version of this chapter used a Google map, which now needs a personal key. We use instead a map image that comes with the data. Robin Wilson made [a set of files](https://blog.rtwilson.com/john-snows-cholera-data-in-more-formats/) from Snow's original map for this purpose [@Wilson2011]. A Geographic Information System (GIS) is software that stores data with their position on the earth. The folder `data/SnowGIS` contains
+
+- `Cholera_Deaths`, the points where people died, with the number of deaths at each point (`Count`)
+- `Pumps`, the positions of 8 of the 13 pumps
+- `OSMap_Grayscale.tif`, an image of a modern street map by the Ordnance Survey, the national mapping agency of Great Britain.
+
+All use the British National Grid, a coordinate system in which the two coordinates are metres to the east and to the north of a fixed point. As the units are metres, we can calculate distances directly.
+
+The next chunk reads the points with `st_read()` from the `sf` package and puts their coordinates in ordinary data frames. It returns a table that describes them.
+
+```{r}
+#| label: tbl-vis-gis
+#| tbl-cap: "The deaths and the pumps in the SnowGIS files."
+deaths_sf <- st_read("data/SnowGIS/Cholera_Deaths.shp", quiet = TRUE)
+pumps_sf  <- st_read("data/SnowGIS/Pumps.shp", quiet = TRUE)
+
+# st_coordinates() takes the map object and returns its x and y coordinates in metres.
+gis_deaths <- as_tibble(st_coordinates(deaths_sf)) |> mutate(deaths = deaths_sf$Count)
+gis_pumps  <- as_tibble(st_coordinates(pumps_sf))
+pump_broad <- gis_pumps[1, ]                 # the first pump is the one in Broad Street
+
+nearest_pump <- st_nearest_feature(deaths_sf, pumps_sf)   # row number of the nearest pump
+n_nearest    <- sum(gis_deaths$deaths[nearest_pump == 1])
+
+tibble(Quantity = c("Points with at least one death", "Deaths", "Largest number at one point",
+                    "Pumps", "Deaths with the Broad Street pump as the nearest"),
+       Number = c(nrow(gis_deaths), sum(gis_deaths$deaths), max(gis_deaths$deaths),
+                  nrow(gis_pumps),
+                  paste0(n_nearest, " (", fmt(100 * n_nearest / sum(gis_deaths$deaths), 0), "%)"))) |>
+  kable(align = "lr")
+```
+
+The last line of the table uses only 8 pumps. The next chunk repeats this calculation with the 578 deaths and all 13 pumps of `HistData`.
+
+```{r}
+#| label: tbl-vis-nearest
+#| tbl-cap: "The same calculation with the coordinates of the HistData package."
+# distance from every death (rows) to every pump (columns), by the theorem of Pythagoras
+d2 <- outer(Snow.deaths$x, Snow.pumps$x, "-")^2 + outer(Snow.deaths$y, Snow.pumps$y, "-")^2
+nearest13 <- Snow.pumps$label[apply(d2, 1, which.min)]       # the closest pump for each death
+share13   <- mean(nearest13 == "Broad St")
+tibble(Deaths = nrow(Snow.deaths), Pumps = nrow(Snow.pumps),
+       `Broad Street pump is the nearest` = paste0(sum(nearest13 == "Broad St"), " (",
+                                                  fmt(100 * share13, 0), "%)")) |>
+  kable(align = "rrr")
+```
+
+These files have `r sum(gis_deaths$deaths)` deaths at `r nrow(gis_deaths)` points (@tbl-vis-gis) and not the 578 deaths of `HistData`. The two digitized versions of the map do not agree, and neither is the total of the outbreak. Snow listed 616 deaths in a table of his book, and some could not be placed on the map because the house number was not known [@HistData]. For `r fmt(100 * n_nearest / sum(gis_deaths$deaths), 0)`% of the mapped deaths the Broad Street pump was the nearest of the 8, in a straight line. With the deaths and the 13 pumps of `HistData` this is `r fmt(100 * share13, 0)`% (@tbl-vis-nearest). The value depends on which pumps are included.
+
+The next chunk reads the image of the modern map, cuts the area of interest, and draws the deaths on it. The size of each circle shows the number of deaths.
+
+```{r}
+#| label: fig-vis-gis-points
+#| fig-cap: "Modern ghost map, with deaths as circles. The area of each circle is proportional to the number of deaths at that point. Broad Street is now called Broadwick Street. Death and pump data from Robin Wilson. Contains Ordnance Survey data © Crown copyright and database right 2013."
+#| fig-alt: "Modern street map of Soho in grey, with orange circles for the deaths. The largest circles are close to the blue triangle of the Broad Street pump, and few circles are near the other pumps."
+#| fig-width: 8
+#| fig-height: 7.4
+#| out-width: "90%"
+# area of interest, in metres (west, east, south, north)
+# (terra has functions with the same names as others in patchwork, tidyr and scales, for
+# example area() and extract(), so write patchwork::area() if you need that one)
+map_area <- ext(529080, 529780, 180640, 181330)
+
+# map_colours() takes an image file with a table of colours and an area. It returns
+# a matrix with the colour of each pixel, which annotation_raster() can draw.
+map_colours <- function(file, area) {
+  image  <- crop(rast(file), area)
+  table  <- coltab(image)[[1]]                               # colour code of each pixel value
+  # match() finds the row of the table for each pixel
+  pixels <- as.matrix(image, wide = TRUE)
+  hex    <- rgb(table$red, table$green, table$blue, maxColorValue = 255)
+  matrix(hex[match(pixels, table$value)], nrow = nrow(pixels))
+}
+modern_map <- map_colours("data/SnowGIS/OSMap_Grayscale.tif", map_area)
+
+london_main <- ggplot() +
+  annotation_raster(modern_map, xmin(map_area), xmax(map_area), ymin(map_area), ymax(map_area)) +
+  annotate("rect", xmin = xmin(map_area), xmax = xmax(map_area), ymin = ymin(map_area), ymax = ymax(map_area),
+           fill = "white", alpha = 0.35) +                   # makes the background lighter
+  annotate("segment", x = 529660, xend = 529760, y = 180655, yend = 180655, linewidth = 1.2) +
+  annotate("text", x = 529710, y = 180668, label = "100 metres", size = 3.6) +
+  coord_equal(xlim = c(xmin(map_area), xmax(map_area)), ylim = c(ymin(map_area), ymax(map_area)), expand = FALSE) +
+  theme_void() + theme(legend.position = "bottom")
+
+# pump_layer is a list of layers, the pumps and the label of the Broad Street pump.
+pump_layer <- list(
+  geom_point(data = gis_pumps, aes(X, Y), shape = 24, fill = blue, colour = "white", size = 4),
+  geom_segment(data = pump_broad, aes(X, Y, xend = 529225, yend = 180885), colour = blue),
+  annotate("label", x = 529225, y = 180885, label = "Broad Street pump", size = 4,
+           colour = blue, fill = "white"))
+
+london_main +
+  geom_point(data = gis_deaths, aes(X, Y, size = deaths), colour = orange, alpha = 0.65) +
+  scale_size_area(max_size = 11, breaks = c(1, 5, 15), name = "Deaths at this point") +
+  pump_layer
+```
+
+With many points it can be easier to see a pattern from their density. A density map is like a map of mountains. The lines join places with the same concentration of deaths, and the more lines we cross, the higher the concentration. The function `geom_density_2d()` counts the rows of the data. Our data have one row per point and not per death, so we first use `uncount()`, which repeats each row as many times as there were deaths. Without this step a house with 15 deaths would count the same as a house with one.
+
+```{r}
+#| label: fig-vis-gis-density
+#| fig-cap: "Modern ghost map, with the density of deaths. The lines join places with the same concentration of deaths, higher where the colour is darker. The lines have no values, since only the pattern is of interest. Data as in the previous map. Contains Ordnance Survey data © Crown copyright and database right 2013."
+#| fig-alt: "Modern street map of Soho in grey with closed contour lines, one inside the other. The darkest innermost line is next to the Broad Street pump, a lower peak lies to the north-east, and a small third one further away near Dean Street. The other pumps are at the edge of the lines or outside them."
+#| fig-width: 8
+#| fig-height: 7.2
+#| out-width: "90%"
+one_row_per_death <- uncount(gis_deaths, deaths)      # 489 rows, one per death
+
+london_main +
+  geom_density_2d(data = one_row_per_death, aes(X, Y, colour = after_stat(level)), linewidth = 0.9) +
+  scale_colour_gradient(low = "#F5B78A", high = "#7F2704", guide = "none") +
+  pump_layer
+```
+
+The next chunk finds the peaks of this density, and their distance to the pump. `kde2d()` from the package `MASS`, which comes with `R`, makes the same calculation as `geom_density_2d()`. It returns the density at each crossing of a grid of 100 by 100 lines.
+
+```{r}
+#| label: tbl-vis-peaks
+#| tbl-cap: "The three highest peaks of the density of deaths."
+dens <- MASS::kde2d(one_row_per_death$X, one_row_per_death$Y, n = 100)
+# is_peak() takes a row and a column of the grid. It returns TRUE if the density there
+# is at least as high as at the 8 neighbours.
+is_peak <- function(i, j) dens$z[i, j] == max(dens$z[(i - 1):(i + 1), (j - 1):(j + 1)])
+
+expand_grid(i = 2:99, j = 2:99) |>                    # all positions except the border
+  filter(map2_lgl(i, j, is_peak)) |>
+  mutate(height = map2_dbl(i, j, \(i, j) dens$z[i, j]) / max(dens$z),
+         metres = sqrt((dens$x[i] - pump_broad$X)^2 + (dens$y[j] - pump_broad$Y)^2)) |>
+  slice_max(height, n = 3) |>
+  transmute(Peak = c("Highest", "Second", "Third"),
+            `Density relative to the highest` = paste0(fmt(100 * height, 0), "%"),
+            `Distance from the Broad Street pump (metres)` = fmt(metres, 0)) |>
+  kable(align = "lrr")
+```
+
+In both @fig-vis-gis-points and @fig-vis-gis-density the deaths are concentrated around the Broad Street pump. The highest peak of the density is less than 20 metres from it (@tbl-vis-peaks). A second peak is about 80 metres to the north-east, and a small third one is further away. These positions are smoothed estimates, and another amount of smoothing would move them a little. This supports Snow's hypothesis, but a map of deaths alone does not prove it. More deaths are expected where more people live, and the map does not show the number of inhabitants. Snow also needed his shoe leather, asking the families where they had obtained their water.
+
+Snow took his findings to the parish authorities, and the handle of the pump was removed on 8 September 1854. It is often said that this stopped the outbreak. The next chunk takes the number of attacks and deaths per day, from the data set `Snow.dates` in `HistData`, and returns six of the days.
+
+```{r}
+#| label: tbl-vis-handle
+#| tbl-cap: "Attacks of fatal cholera, by the day on which they began, and deaths, on six days of 1854. The handle of the pump was removed on 8 September."
+handle_days <- as.Date(c("1854-08-30", "1854-08-31", "1854-09-01",
+                         "1854-09-02", "1854-09-07", "1854-09-08"))
+Snow.dates |>
+  filter(date %in% handle_days) |>
+  transmute(Day = format(date, "%e %B"), `New attacks` = attacks, Deaths = deaths) |>
+  kable(align = "rrr")
+```
+
+The attacks reached their peak on 1 September, with 143, and had fallen to 12 by the day the handle was removed (@tbl-vis-handle). The outbreak was therefore already ending. Snow said so himself. Most of the inhabitants had fled, and he could not tell whether the well still held the poison [@Snow1855]. Removing the handle may still have prevented a second outbreak. The lesson is that a fall after an intervention is not proof that the intervention caused it, a subject to which we return in @sec-causal.
+
+An interactive map, on which you can zoom, can be made with the `leaflet` package. It needs an internet connection for the background map and is therefore not run here. `leaflet` uses longitude and latitude, so `st_transform()` first converts the coordinates (4326 is the code of this coordinate system).
+
+```{r}
+#| label: vis-leaflet
+#| eval: false
+library(leaflet)
+leaflet() |>
+  addTiles() |>                                            # OpenStreetMap background
+  addCircleMarkers(data = st_transform(deaths_sf, 4326),
+                   radius = ~ 3 * sqrt(Count), stroke = FALSE,
+                   fillColor = "#D55E00", fillOpacity = 0.6,
+                   popup = ~ paste("Deaths:", Count)) |>
+  addMarkers(data = st_transform(pumps_sf, 4326), popup = "Pump")
+```
+
+::: {.callout-tip}
+## Key points
+- Plot the data before any complex analysis. A graph can show problems, such as the jump at the passing score, that no usual summary reveals.
+- A bar plot of a mean hides the distribution. Show the individual values, a histogram or a box plot.
+- Positions on a common scale are easier to compare than angles. Avoid pie charts, above all tilted ones with a third dimension.
+- Bars should start at zero.
+- A `ggplot2` graph is built in layers, with data, aesthetics, geoms, stats, scales, facets, labels and a theme.
+- Put in `aes()` what depends on the data, and outside it what is the same for all points.
+- Test your beliefs against data. A rule can be right on average and wrong for a particular case.
+- A map of cases shows where to look. Without the number of people at risk it does not show the risk.
+:::

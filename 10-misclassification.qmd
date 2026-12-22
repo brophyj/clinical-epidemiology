@@ -1,0 +1,476 @@
+# Misclassification {#sec-mis}
+
+```{r}
+#| label: setup-mis
+#| include: false
+source("_common.R")        # book-wide figure size and theme only
+```
+
+::: {.callout-note}
+## Learning objectives
+By the end of this chapter you should be able to
+
+- define misclassification, information bias, recall bias and detection bias
+- explain how misclassified immortal time makes a drug look better than it is
+- distinguish non-differential from differential misclassification, and calculate the bias that each produces
+- state when non-differential misclassification does not bias an estimate toward the null
+- correct a 2 X 2 table for outcome misclassification by hand, and then with the `episensr` package
+- report a quantitative bias analysis without calling its result "significant" or "not significant".
+:::
+
+### R packages required for this chapter {.unnumbered}
+
+Run this chunk first. The other chunks assume that these packages are loaded. The code needs `episensr` version 2.1 or later, because the names of several functions and arguments have changed since the older versions.
+
+```{r}
+#| label: packages-mis
+#| message: false
+library(dplyr)       # data manipulation
+library(ggplot2)     # figures
+library(knitr)       # kable() tables
+library(epiR)        # epi.2by2(), measures of association
+library(episensr)    # misclass() and probsens(), quantitative bias analysis
+```
+
+## Introduction {#sec-intro8}
+
+Misclassification is the assignment of an individual, a value or an attribute to a category other than the correct one [@Porta2014]. Misclassification is the form that measurement error takes when a variable has categories. The bias that it produces in the results is known as information bias, or observational bias.
+
+Misclassification can occur with regard to exposure status, outcome or both, and may be due to flawed definitions or flawed data collection. In case-control designs, misclassification is most often of exposure and can be differential since exposure is measured after the outcome. In cohort studies, misclassification of exposure is more likely to be non-differential due to its generally prospective measurement. Misclassification of the outcome can also occur in cohort studies and in RCTs, and when the groups differ in how the outcome is looked for this is often categorized as detection bias.
+
+::: {.callout-note}
+## Terms used in this chapter
+- **Information bias** is the bias caused by errors in the measurement of the exposure, the outcome or a covariate.
+- **Non-differential misclassification** has the same probabilities of error in the groups being compared. It is **differential** when these probabilities differ.
+- **Recall bias** arises when the accuracy or completeness of what people remember differs between groups, for example between cases and controls. It is usually an error in the *exposure*.
+- **Detection bias** arises when the outcome is searched for, or verified, differently in the exposed and the unexposed. It is an error in the *outcome*. When the cause is closer medical follow-up of one group, it is also called **surveillance bias**.
+:::
+
+@fig-mis-cc shows the first situation, a case-control study in which the exposure is misclassified. The chunk uses no data, it only draws the two tables and the arrows between their cells.
+
+```{r}
+#| label: fig-mis-cc
+#| fig-cap: "The most common misclassification in a case-control study. Arrows show subjects who are recorded in the wrong exposure category. The thick orange arrow is recall bias, unexposed cases who report an exposure."
+#| fig-alt: "Two 2 X 2 tables of exposure by case status, the reference population and the study sample. In the study sample thin arrows run in both directions between exposed and unexposed among controls and from exposed to unexposed among cases. A thick orange arrow runs from unexposed to exposed among cases."
+#| fig-width: 9
+#| fig-height: 4
+#| code-fold: true
+panels <- c("Reference population (truth)", "Study sample (as recorded)")
+cells <- expand.grid(status = 1:2, exposed = 1:2, panel = panels) |>
+  mutate(label = paste0(c("Disease", "Healthy")[status], "\n",
+                        c("non-exposed", "exposed")[exposed]))
+arrows <- tibble(
+  panel = panels[2],
+  x     = c(0.68, 1.32, 1.68, 2.32),
+  from  = c(1.25, 1.75, 1.25, 1.75),
+  to    = c(1.75, 1.25, 1.75, 1.25),
+  kind  = c("recall", "other", "other", "other"))
+
+ggplot(cells) +
+  geom_tile(aes(status, exposed), fill = "#E8EEF6", colour = "white", linewidth = 1.5) +
+  geom_text(aes(status, exposed + ifelse(exposed == 2, 0.12, -0.12), label = label),
+            size = 4.2, lineheight = 0.95) +
+  geom_segment(data = arrows, aes(x, from, xend = x, yend = to, colour = kind, linewidth = kind),
+               arrow = arrow(length = unit(0.3, "cm"), type = "closed")) +
+  facet_wrap(~ factor(panel, panels)) +
+  scale_x_continuous(breaks = 1:2, labels = c("Cases", "Controls"), position = "top") +
+  scale_y_continuous(breaks = 1:2, labels = c("E-", "E+")) +
+  scale_colour_manual(values = c(recall = "#D55E00", other = "black")) +
+  scale_linewidth_manual(values = c(recall = 2.4, other = 0.7)) +
+  labs(x = NULL, y = NULL) +
+  theme(legend.position = "none", panel.grid = element_blank(), strip.placement = "outside",
+        strip.text = element_text(face = "bold"))
+```
+
+@fig-mis-cc is typical of recall bias, whereby patients with the outcome exhibit increased awareness of past exposures compared to the controls. One potential solution for minimizing recall bias is to validate self-reports with historical or current administrative records, if possible.
+
+## Immortal time bias {#sec-mis-immortal}
+
+As discussed in @sec-immortal, immortal time bias has two potential components, a selection bias when the immortal time is excluded and a misclassification bias when it is counted as treated time. The second is shown in @fig-mis-immortal. The chunk uses the same two invented patients as @fig-selection-immortal and returns their timelines.
+
+```{r}
+#| label: fig-mis-immortal
+#| fig-cap: "Misclassified immortal time, a misclassification bias. The time before the first prescription is untreated, but the analysis counts it as treated."
+#| fig-alt: "Two timelines that start at diagnosis. The treated patient has a bar from diagnosis to the event. Its first part, before the first prescription, is coloured orange and labelled misclassified immortal time. The untreated patient has a shorter white bar that ends with an event."
+#| fig-width: 9
+#| fig-height: 3.6
+#| code-fold: true
+bars <- tibble(patient = c(2, 2, 1), start = c(0, 4, 0), end = c(4, 6.5, 3.2),
+               time = c("Untreated, counted as treated", "Treated", "Untreated"))
+ggplot(bars) +
+  geom_rect(aes(xmin = start, xmax = end, ymin = patient - 0.14, ymax = patient + 0.14,
+                fill = time), colour = "grey30") +
+  annotate("segment", x = 0.05, xend = 3.95, y = 2.3, yend = 2.3, colour = "#B34700",
+           arrow = arrow(ends = "both", length = unit(0.2, "cm"))) +
+  annotate("text", x = 2, y = 2.47, label = "Misclassified immortal time",
+           colour = "#B34700", size = 4.2) +
+  annotate("point", x = c(0, 0, 4), y = c(2, 1, 2), size = 3) +
+  annotate("point", x = c(6.5, 3.2), y = c(2, 1), size = 4, shape = 4, stroke = 1.5) +
+  annotate("text", x = c(0, 4, 6.5, 0, 3.2), y = c(1.68, 1.68, 1.68, 0.68, 0.68), size = 3.7,
+           lineheight = 0.9,
+           label = c("Diagnosis\n(follow-up starts)", "First prescription", "Event",
+                     "Diagnosis\n(follow-up starts)", "Event")) +
+  scale_y_continuous(breaks = c(1, 2), labels = c("Untreated", "Treated"),
+                     limits = c(0.45, 2.6)) +
+  scale_x_continuous(expand = expansion(add = 0.8)) +
+  scale_fill_manual(values = c("Treated" = "#0072B2", "Untreated" = "white",
+                               "Untreated, counted as treated" = "#F0B27A")) +
+  labs(x = NULL, y = NULL, fill = NULL) +
+  theme(legend.position = "bottom", panel.grid = element_blank(), axis.text.x = element_blank())
+```
+
+The time until the drug is prescribed is considered immortal because by definition individuals who end up in the treated or exposed group have to survive without an event until the treatment definition is fulfilled. If they have an event before, they are automatically considered to be in the untreated or unexposed group. Whether this period of immortality is misclassified as treated or excluded, the result is bias. One of the advantages of the "target trial emulation" approach to the design of observational studies is that it avoids this bias [@platt].
+
+::: {.callout-note}
+## Immortal time bias in a study of statins and diabetes progression
+
+A Canadian cohort study [@Yee2004] reported a 26% reduction in the risk of diabetes progression, defined as the need to begin insulin therapy, with one year or more of statin treatment (adjusted hazard ratio 0.74, 95% CI 0.56 to 0.97). Lévesque and colleagues [@Levesque] provide an excellent example of immortal time bias by replicating this study in the same databases. With the original time-fixed analysis, which allocated all time before drug exposure to the treated group, they also found a hazard ratio of 0.74 (95% CI 0.58 to 0.95).
+
+They then performed a time-dependent analysis, where person-days of follow-up were classified as untreated until the study definition of one year of statin use was met, and as treated thereafter. This time-dependent analysis avoids the 3 immortal time periods that were present in the original analysis.
+
+1) The first 6 months of follow-up, which had to be statin free to enter the study.
+2) The time from then until the first statin prescription.
+3) The time from the first prescription until one year of statin use.
+
+Here the immortal time therefore continues for a year after the first prescription, longer than in @fig-mis-immortal, because a user was defined by one year of use.
+
+The chunk below takes the published person-years and numbers of patients who started insulin. It returns the crude rates and rate ratios for the two analyses.
+
+```{r}
+#| label: tbl-mis-levesque
+#| tbl-cap: "Crude rates of starting insulin when the immortal time of statin users is counted as treated or as untreated. Published events and person-years, rates per 100 person-years."
+tibble(
+  analysis = c("Time-fixed (biased)", "Time-dependent (corrected)"),
+  py_statin = c(3221, 1046),        # 2174 person-years move from the statin users ...
+  py_none   = c(53446, 55621)) |>   # ... to the non-users
+  mutate(rate_statin = 100 * 68 / py_statin,      # the 68 and 1350 events do not move
+         rate_none   = 100 * 1350 / py_none) |>
+  transmute(Analysis = analysis,
+            `Statin users, events / person-years` = paste("68 /", py_statin),
+            `Non-users, events / person-years` = paste("1350 /", py_none),
+            `Rate, users` = sprintf("%.1f", rate_statin),
+            `Rate, non-users` = sprintf("%.1f", rate_none),
+            `Rate ratio` = sprintf("%.2f", rate_statin / rate_none)) |>
+  kable(align = "lrrrrr")
+```
+
+In @tbl-mis-levesque the events are the same in both rows, and only the person-years change place. The immortal and untreated time was 2174 of the 3221 person-years allocated to statin users (the rounded person-years in the table differ by 2175), or `r sprintf("%.1f", 100 * 2174 / 3221)`%, leading to a spuriously low event rate. The corrected, time-dependent and adjusted analysis showed that statin use was associated with an *increased* rate of progression to insulin (HR 1.97, 95% CI 1.53 to 2.52). Of course this association is not causal, and the authors state that it should not be read as evidence that statins increase the risk. It is likely confounded by indication, as those with diabetes progression are more likely to have heart disease, a strong indication for statins. The authors add that some misclassification remains, because users were counted as treated until the end of follow-up even if they had stopped the drug.
+
+Interestingly, Lévesque further demonstrated that with the same biased design the point estimates also favoured two drug classes with no known effect on diabetes progression. The hazard ratio was 0.77 (95% CI 0.62 to 0.96) for NSAIDs and 0.90 (95% CI 0.72 to 1.13) for gastric acid suppressing drugs. When the immortal time was correctly classified, they became 1.45 (95% CI 1.16 to 1.83) and 1.84 (95% CI 1.47 to 2.31). Finally, the larger the amount of immortal time, the larger the bias, and as mentioned previously (@sec-immortal) this may lead to magnitudes of bias far exceeding those of the more commonly recognized confounding bias.
+:::
+
+## Sensitivity and specificity of a classification {#sec-mis-sesp}
+
+When thinking about misclassification or measurement error, it is often helpful to use the framework of sensitivity and specificity, as with diagnostic tests. For an exposure
+
+- **sensitivity** is the proportion of all truly exposed individuals correctly classified as exposed by the study
+- **specificity** is the proportion of all truly unexposed individuals correctly classified as unexposed by the study.
+
+For an outcome the definitions are the same, with "with the outcome" in the place of "exposed". It is therefore essential to say which variable is misclassified, and in which groups. @tbl-mis-types shows how the type of misclassification follows from these notions.
+
+| Variable misclassified | Sensitivity and specificity are compared between | Same in both groups | Different |
+|:-------------|:-------------------|:-------------|:-----------------------|
+| Exposure | those with and without the outcome (cases and controls) | non-differential | differential, for example recall bias |
+| Outcome | exposed and unexposed | non-differential | differential, for example detection bias |
+
+: Non-differential and differential misclassification of an exposure and of an outcome {#tbl-mis-types}
+
+The direction of the bias depends on the type.
+
+- **Non-differential**, the bias is usually toward the null, if the variable has only 2 categories, the classification is better than chance (sensitivity + specificity above 1), its errors are independent of other errors and there are no other biases.
+- **Differential**, the direction can't be predicted from the word "differential" alone. It depends on which group has the better classification, and by how much.
+
+### Non-differential misclassification by hand {#sec-mis-nondiff}
+
+Consider a case-control study with 100 cases, of whom 50 are truly exposed, and 100 controls, of whom 20 are truly exposed. Assume that 30% of the exposed are recorded as unexposed, in both cases and controls (sensitivity 0.7), and that nobody unexposed is recorded as exposed (specificity 1). Then
+
+- 30% of 50 = 15 exposed cases move to the unexposed row, leaving 50 − 15 = 35 exposed and 50 + 15 = 65 unexposed
+- 30% of 20 = 6 exposed controls move to the unexposed row, leaving 20 − 6 = 14 exposed and 80 + 6 = 86 unexposed.
+
+The function below does the same calculation for any sensitivity and specificity. We need it again to compare several situations.
+
+```{r}
+#| label: tbl-mis-sens
+#| tbl-cap: "Example of non-differential misclassification of the exposure, with a sensitivity of 0.7 and a specificity of 1 in both cases and controls"
+# observe_exposure() misclassifies the exposure in a case-control table.
+# Takes  true_exp, the number truly exposed among cases and among controls
+#        n,        the number of cases and of controls
+#        se, sp,   the sensitivity and specificity, for cases and for controls
+# Returns a data frame with the true and the observed counts.
+observe_exposure <- function(true_exp, n, se, sp) {
+  observed <- se * true_exp + (1 - sp) * (n - true_exp)   # true positives + false positives
+  data.frame(group = c("Cases", "Controls"),
+             true_exp, true_unexp = n - true_exp,
+             obs_exp = observed, obs_unexp = n - observed)
+}
+# odds_ratio() takes the exposed and unexposed counts, cases first, and returns
+# the odds of exposure in cases divided by the odds in controls.
+odds_ratio <- function(exposed, unexposed) {
+  (exposed[1] / unexposed[1]) / (exposed[2] / unexposed[2])
+}
+
+nondiff <- observe_exposure(true_exp = c(50, 20), n = c(100, 100), se = c(0.7, 0.7), sp = c(1, 1))
+or_true <- odds_ratio(nondiff$true_exp, nondiff$true_unexp)
+or_obs  <- odds_ratio(nondiff$obs_exp, nondiff$obs_unexp)
+
+tibble(
+  Classification = c("True", "True", "Observed", "Observed"),
+  Exposure = c("E+", "E-", "E+", "E-"),
+  Cases    = c(nondiff$true_exp[1], nondiff$true_unexp[1], nondiff$obs_exp[1], nondiff$obs_unexp[1]),
+  Controls = c(nondiff$true_exp[2], nondiff$true_unexp[2], nondiff$obs_exp[2], nondiff$obs_unexp[2]),
+  `Odds ratio, calculation` = c("(50/50) / (20/80)", "", "(35/65) / (14/86)", ""),
+  `Odds ratio` = c(sprintf("%.1f", or_true), "", sprintf("%.1f", or_obs), "")) |>
+  kable(align = "llrrrr")
+```
+
+In @tbl-mis-sens the true odds ratio is `r sprintf("%.1f", or_true)` and the observed odds ratio is `r sprintf("%.1f", or_obs)`. The errors were the same in cases and controls, and the estimate moved toward the null value of 1.
+
+### Other patterns of error {#sec-mis-patterns}
+
+The next chunk keeps the same study but changes the sensitivity and specificity. In the last two rows there is truly no association, with 20 exposed in both groups. It returns the true and observed odds ratios.
+
+```{r}
+#| label: tbl-mis-patterns
+#| tbl-cap: "Observed odds ratio for different patterns of exposure misclassification, 100 cases and 100 controls"
+# one_pattern() takes a description, the true numbers exposed, and the sensitivity and
+# specificity in cases and controls. It returns one row of the table.
+one_pattern <- function(pattern, true_exp, se, sp) {
+  d <- observe_exposure(true_exp, n = c(100, 100), se, sp)
+  tibble(Pattern = pattern,
+         `Sensitivity, cases / controls` = paste(se, collapse = " / "),
+         `Specificity, cases / controls` = paste(sp, collapse = " / "),
+         `True OR` = sprintf("%.1f", odds_ratio(d$true_exp, d$true_unexp)),
+         `Observed OR` = sprintf("%.1f", odds_ratio(d$obs_exp, d$obs_unexp)))
+}
+bind_rows(
+  one_pattern("Non-differential, sensitivity only", c(50, 20), c(0.7, 0.7), c(1, 1)),
+  one_pattern("Non-differential, both", c(50, 20), c(0.7, 0.7), c(0.9, 0.9)),
+  one_pattern("Differential, cases recall better", c(50, 20), c(0.95, 0.7), c(1, 1)),
+  one_pattern("Differential, controls recall better", c(50, 20), c(0.5, 0.9), c(1, 1)),
+  one_pattern("Differential, cases recall better, no true association",
+              c(20, 20), c(0.95, 0.7), c(1, 1)),
+  one_pattern("Differential, cases over-report, no true association",
+              c(20, 20), c(1, 1), c(0.9, 1))) |>
+  kable(align = "lcccc")
+```
+
+@tbl-mis-patterns shows three things. Non-differential errors move the odds ratio toward 1, and a small loss of specificity adds to the effect. Differential errors can move it in either direction. Recall bias can also create an association where there is none, and it can act in two ways. Cases may remember true exposures better (a higher sensitivity), or report exposures that did not happen (a lower specificity, the orange arrow in @fig-mis-cc).
+
+::: {.callout-important}
+## Non-differential misclassification does not always bias toward the null
+"Bias toward the null" is often used to claim that the true effect must be larger than the estimate. This is not a safe claim. Yland and colleagues [@Yland2022] list 7 exceptions, among them the following.
+
+- **A single study.** The bias is an average over many repetitions. By chance, one estimate can still be larger than the truth [@Jurek2005].
+- **An exposure with 3 or more categories.** The estimates for the intermediate categories can be biased away from the null or change direction [@Dosemeci1990].
+- **Dependent errors.** If the errors in the exposure and the outcome are related, for example because both come from the same questionnaire, the bias can be in either direction.
+- **A misclassified confounder.** Adjustment is then incomplete, and the estimate lies between the unadjusted and the true value.
+- **A misclassified outcome with perfect specificity.** If the sensitivity is the same in exposed and unexposed, both risks are multiplied by the same number. The risk *ratio* is then not biased, although the risk *difference* is, and the odds ratio still moves slightly toward 1.
+:::
+
+## Quantitative bias analysis (QBA) {#sec-mis-qba}
+
+Very often study biases, whether selection, confounding or misclassification bias, are only evaluated qualitatively and not quantitatively. Lash and colleagues have written a book that addresses the issue of quantitative bias analysis [@Lash_book], now in its second edition [@Fox2021], and provide [spreadsheets](https://sites.google.com/site/biasanalysis) to perform these analyses. Of course, there exists an `R` package, `episensr`, that performs these calculations. These sensitivity analyses attempt to quantify the direction, magnitude, and uncertainty of the bias affecting an observed estimate of association.
+
+## Medical surveillance bias, a worked example {#sec-mis-example}
+
+A Mayo Clinic study [@Hasin2016] reported that patients who develop heart failure (HF) after myocardial infarction (MI) have an increased risk of an incident cancer diagnosis. (An earlier study by the same group compared patients with heart failure to community controls [@RN1597].) The authors performed a time to event analysis, with a hazard ratio of 2.16 (95% CI 1.39 to 3.35), and of 1.71 (95% CI 1.07 to 2.73) after adjustment for age, sex and comorbidity. For this example we will only compare the proportions of those with and without heart failure who develop cancer, since we do not have access to the full dataset.
+
+### The crude association {#sec-mis-crude}
+
+There were 28 incident cancers among the 228 patients with heart failure and 70 cancers among the 853 patients without heart failure. Heart failure is the exposure and cancer is the outcome. The next chunk enters the four counts and calculates the measures of association.
+
+```{r}
+#| label: mis-crude
+hf_tab <- matrix(c(28, 200,     # with heart failure, cancer and no cancer
+                   70, 783),    # without heart failure, cancer and no cancer
+                 nrow = 2, byrow = TRUE,
+                 dimnames = list(c("Heart failure", "No heart failure"),
+                                 c("Cancer", "No cancer")))
+hf_tab
+
+crude <- epi.2by2(hf_tab, method = "cohort.count")
+crude
+
+# keep the two ratios for the text. ci() takes one of them and returns "estimate (95% CI)"
+crude_rr <- crude$massoc.detail$RR.strata.wald
+crude_or <- crude$massoc.detail$OR.strata.wald
+ci <- function(x) sprintf("%.2f (95%% CI %.2f to %.2f)", x$est, x$lower, x$upper)
+```
+
+The lines of this output are explained in @sec-meas. The risk of cancer was 12.3% with heart failure and 8.2% without. The risk ratio is `r ci(crude_rr)` and the odds ratio is `r ci(crude_or)`.
+
+Why is this risk ratio smaller than the authors' hazard ratio of 2.16? The patients with heart failure were followed for less time, so they had less time in which to be diagnosed with cancer. Per 1000 person-years there were 33.7 cancers with heart failure and 15.6 without, a ratio of `r sprintf("%.2f", 33.7 / 15.6)`. The 2 X 2 table ignores this and understates the association.
+
+::: {.callout-warning}
+## Two functions, two table layouts
+`epi.2by2()` needs the exposure in the rows and the outcome in the columns, as in `hf_tab`. The functions of `episensr` need the opposite, the outcome in the rows and the exposure in the columns. The odds ratio is the same in both layouts, so it gives no warning of a mistake. The risk ratio is not the same. If the table is given to `epi.2by2()` the wrong way round, it returns a "risk ratio" of `r sprintf("%.2f", (28/98) / (200/983))`, or (28/98) / (200/983), which is the proportion with heart failure in those with cancer divided by the proportion in those without. The solution is to transpose the table with `t()`.
+:::
+
+### Which error do we suspect? {#sec-mis-error}
+
+Patients with heart failure see physicians more often and have more tests than patients without heart failure. It seems quite reasonable to assume that a cancer is then more likely to be found. In other words, the sensitivity to detect the **outcome** (a cancer diagnosis) is greater in the **exposed** (heart failure) than in the unexposed. This is differential misclassification of the outcome, a detection or surveillance bias, and it would make the observed association too strong.
+
+The authors discuss this possibility. They argue against it as a major explanation because the extra cancers appeared about 1.5 years after the heart failure diagnosis, whereas most of the extra medical care occurs in the first year. They also had access to the linked records of all medical care in the county, for both groups. These records cannot, however, contain a cancer that nobody looked for.
+
+Let us assume that the sensitivity to detect cancer is 0.9 in the patients with heart failure and 0.8 in the patients without. We also assume that every recorded cancer is real, a specificity of 1. These values are assumptions, not data. The question is how much the result would change if they were true.
+
+### Correction by hand {#sec-mis-hand}
+
+In each exposure group with $N$ patients, the observed cancers are the true cancers that are detected plus any false diagnoses
+
+$$\text{observed} = Se \times \text{true} + (1 - Sp) \times (N - \text{true})$$ {#eq-mis-observed}
+
+where $Se$ and $Sp$ are the sensitivity and specificity in that group. Collecting the terms with the true number gives $\text{observed} - (1 - Sp) \times N = \text{true} \times (Se - (1 - Sp))$, and therefore
+
+$$\text{true} = \frac{\text{observed} - (1 - Sp) \times N}{Se - (1 - Sp)}$$ {#eq-mis-true}
+
+With $Sp = 1$, @eq-mis-true is simply the observed number divided by the sensitivity.
+
+1) With heart failure, 28 / 0.9 = 31.1 true cancers, so about 3 were missed.
+2) Without heart failure, 70 / 0.8 = 87.5 true cancers, so 17.5 were missed.
+3) The totals do not change, so 228 − 31.1 = 196.9 and 853 − 87.5 = 765.5 patients are truly free of cancer.
+4) The corrected odds ratio is (31.1 / 196.9) / (87.5 / 765.5) = 1.38.
+5) The corrected risk ratio is (31.1 / 228) / (87.5 / 853) = 1.33.
+
+(These are expected numbers, so they need not be whole numbers.) The next chunk applies @eq-mis-true to the same counts and returns the corrected table.
+
+```{r}
+#| label: tbl-mis-hand
+#| tbl-cap: "Correction by hand for a sensitivity to detect cancer of 0.9 with heart failure and 0.8 without, and a specificity of 1"
+# true_cancers() takes the observed number of cancers, the group size n and the assumed
+# sensitivity and specificity. It returns the expected true number of cancers.
+true_cancers <- function(observed, n, se, sp) (observed - (1 - sp) * n) / (se - (1 - sp))
+
+n_hf <- 228
+n_no <- 853
+A <- true_cancers(28, n_hf, se = 0.9, sp = 1)     # heart failure
+B <- true_cancers(70, n_no, se = 0.8, sp = 1)     # no heart failure
+or_hand <- (A / (n_hf - A)) / (B / (n_no - B))
+rr_hand <- (A / n_hf) / (B / n_no)
+
+tibble(Table = c("Observed", "Observed", "Corrected", "Corrected"),
+       Group = rep(c("Heart failure", "No heart failure"), 2),
+       Cancer = sprintf("%.1f", c(28, 70, A, B)),
+       `No cancer` = sprintf("%.1f", c(200, 783, n_hf - A, n_no - B)),
+       `Risk (%)` = sprintf("%.1f", 100 * c(28 / n_hf, 70 / n_no, A / n_hf, B / n_no)),
+       `Odds ratio` = c(sprintf("%.2f", crude_or$est), "", sprintf("%.2f", or_hand), ""),
+       `Risk ratio` = c(sprintf("%.2f", crude_rr$est), "", sprintf("%.2f", rr_hand), "")) |>
+  kable(align = "llrrrrr")
+```
+
+In @tbl-mis-hand both corrected risks are higher than the observed ones, but the risk without heart failure increases more because more of these cancers were missed. The odds ratio therefore moves from `r sprintf("%.2f", crude_or$est)` to `r sprintf("%.2f", or_hand)`.
+
+### The same correction with `episensr` {#sec-mis-misclass}
+
+This can also be done with the `misclass()` function, which was called `misclassification()` in older versions of the package. It takes the table with the outcome in the rows. The argument `type = "outcome"` states which variable is misclassified, and with this choice the four values of `bias_parms` are, **in this order**,
+
+1) the sensitivity to detect cancer in the exposed (heart failure), 0.9
+2) the sensitivity to detect cancer in the unexposed, 0.8
+3) the specificity in the exposed, 1
+4) the specificity in the unexposed, 1.
+
+With `type = "exposure"` the same four positions would be the sensitivities and specificities of the *exposure* in the cases and in the controls. The function would run without a warning, and answer a different question.
+
+```{r}
+#| label: tbl-mis-misclass
+#| tbl-cap: "Corrected counts from misclass()"
+qba <- misclass(t(hf_tab), type = "outcome", bias_parms = c(0.9, 0.8, 1, 1))
+kable(qba$corr_data, digits = 1)
+```
+
+```{r}
+#| label: tbl-mis-misclass-or
+#| tbl-cap: "Corrected measures of association from misclass()"
+tibble(Measure = c("Risk ratio", "Odds ratio"),
+       Observed = qba$obs_measures[, 1],
+       Corrected = qba$adj_measures[, 1]) |>
+  kable(digits = 2)
+```
+
+@tbl-mis-misclass and @tbl-mis-misclass-or agree with the hand calculation. Details about the package can be found with `help(package = "episensr")`, and `browseVignettes("episensr")` opens its vignettes. While we are demonstrating the utility of this package for misclassification, similar functions `selection()` and `confounders()` exist to correct for selection bias and residual confounding.
+
+As expected, correcting for the bias has moved the estimate toward the null. `misclass()` does not calculate a confidence interval for outcome misclassification, but this does not mean that the corrected estimate is exact. It still has the random error of the study, and we give an interval in @tbl-mis-probsens. We also do not know the sensitivities. How different must they be to remove the association completely? When the specificity is 1, the corrected risk ratio is the observed one multiplied by the ratio of the sensitivities, here 0.8 / 0.9. If we keep a sensitivity of 0.9 with heart failure, the corrected risk ratio would be 1 with a sensitivity of 0.9 / `r sprintf("%.2f", crude_rr$est)` = `r sprintf("%.2f", 0.9 / crude_rr$est)` without heart failure. Surveillance bias would then explain the whole crude association if about 4 in 10 cancers were missed in the patients without heart failure, against 1 in 10 in those with it.
+
+### Probabilistic sensitivity analysis {#sec-mis-probsens}
+
+To further investigate, one could perform a probabilistic sensitivity analysis using the `probsens()` function. Rather than assuming fixed sensitivities, one samples them from a probability distribution, corrects the table with each sample, and looks at the spread of the corrected estimates. For example, assume uniform distributions, where every value in the range is equally likely.
+
+| Argument | Meaning here | Range |
+|:-----------|:-------------------------|:---------|
+| `seca` | sensitivity to detect cancer with heart failure | 0.85 to 0.95 |
+| `seexp` | sensitivity to detect cancer without heart failure | 0.70 to 0.90 |
+| `spca` | specificity of a cancer diagnosis with heart failure | 0.99 to 1 |
+| `spexp` | specificity of a cancer diagnosis without heart failure | 0.99 to 1 |
+| `corr_se` | correlation between the two sensitivities | 0.8 |
+| `corr_sp` | correlation between the two specificities | 0.8 |
+
+: Bias parameters of the probabilistic analysis with `type = "outcome"`. The names of the arguments come from the case-control design, so "ca" is here the exposed group and "exp" the unexposed group. {#tbl-mis-params}
+
+The correlations in @tbl-mis-params state that the two sensitivities tend to be high or low together, because the same tests and the same health system serve both groups, even if one group is tested more often. (Without any correlation the median would be the same but the interval for the bias would be wider.) The chunk draws 20,000 samples, with a seed so that the result can be reproduced. For each sample the function also draws a random error of the size expected in a study with these counts. It returns the median of the simulated values and the limits that contain their central 95%, a simulation interval that depends on our assumed ranges and not only on the data.
+
+```{r}
+#| label: tbl-mis-probsens-raw
+#| tbl-cap: "Corrected measures returned by probsens(). The systematic rows contain the uncertainty in the bias only, the total rows add the random error."
+set.seed(2021)
+prob <- probsens(t(hf_tab), type = "outcome", reps = 20000,
+                 seca  = list("uniform", c(0.85, 0.95)),
+                 seexp = list("uniform", c(0.70, 0.90)),
+                 spca  = list("uniform", c(0.99, 1)),
+                 spexp = list("uniform", c(0.99, 1)),
+                 corr_se = 0.8, corr_sp = 0.8)
+adj <- as.data.frame(prob$adj_measures)
+rownames(adj) <- c("Risk ratio, systematic", "Risk ratio, total",
+                   "Odds ratio, systematic", "Odds ratio, total")
+kable(adj, digits = 2, col.names = c("Median", "2.5% limit", "97.5% limit"))
+```
+
+The next chunk puts these odds ratios beside the crude and the simple ones. It adds the interval for the simple correction. It comes from the delta method, which divides the standard error of each observed risk by the sensitivity and converts it to the log odds scale.
+
+```{r}
+#| label: tbl-mis-probsens
+#| tbl-cap: "Odds ratio for cancer, heart failure versus no heart failure, before and after correction for detection bias. The interval is a 95% CI for the first two rows and a 95% simulation interval for the probabilistic analyses."
+# var_logodds() takes the observed cancers, the group size n and a sensitivity (specificity 1).
+# It returns the variance of the log odds of the corrected risk (delta method).
+var_logodds <- function(observed, n, se) {
+  p <- observed / n                 # observed risk
+  q <- p / se                       # corrected risk
+  (p * (1 - p) / n) / (se * q * (1 - q))^2
+}
+se_hand <- sqrt(var_logodds(28, n_hf, 0.9) + var_logodds(70, n_no, 0.8))
+ci_hand <- exp(log(or_hand) + c(-1, 1) * 1.96 * se_hand)
+
+or_sys <- unlist(adj["Odds ratio, systematic", ])
+or_tot <- unlist(adj["Odds ratio, total", ])
+above1 <- mean(prob$sim_df$tot_OR > 1)    # proportion of simulated odds ratios above 1
+
+tibble(Analysis = c("Crude", "Simple correction, fixed sensitivities",
+                    "Probabilistic, uncertainty in the bias only",
+                    "Probabilistic, uncertainty in the bias and random error"),
+       `Odds ratio` = sprintf("%.2f", c(crude_or$est, or_hand, or_sys[1], or_tot[1])),
+       `95% interval` = c(sprintf("%.2f to %.2f", crude_or$lower, crude_or$upper),
+                          sprintf("%.2f to %.2f", ci_hand[1], ci_hand[2]),
+                          sprintf("%.2f to %.2f", or_sys[2], or_sys[3]),
+                          sprintf("%.2f to %.2f", or_tot[2], or_tot[3])),
+       `Simulations above 1` = c("", "", "", sprintf("%.0f%%", 100 * above1))) |>
+  kable(align = "lrrr")
+```
+
+The third row of @tbl-mis-probsens contains only our uncertainty about the sensitivities and specificities. The last row adds the random error of a study with 98 cancers, and is the one to compare with the crude interval. The median is slightly higher than in the simple correction because the specificity can now be below 1, which removes a few false diagnoses, relatively more of them in the group with the lower risk.
+
+### Interpretation {#sec-mis-interpretation}
+
+It would be easy to write that the signal has disappeared because the last interval includes 1. This would be wrong for two reasons. First, the crude interval (`r sprintf("%.2f to %.2f", crude_or$lower, crude_or$upper)`) already included 1. Second, as discussed in @sec-infer, an interval that includes 1 is not evidence of no association. What the correction did was to shift the best estimate from `r sprintf("%.2f", crude_or$est)` to `r sprintf("%.2f", or_tot[1])`. The data and our assumptions remain compatible with anything from a small reduction (`r sprintf("%.2f", or_tot[2])`) to more than a doubling (`r sprintf("%.2f", or_tot[3])`) of the odds of cancer, and `r sprintf("%.0f", 100 * above1)`% of the simulated odds ratios were above 1.
+
+What happens to the authors' hazard ratio, which does account for follow-up and counts the time before the diagnosis of heart failure as unexposed? If the ratio of sensitivities also applied to the rates, the adjusted estimate would become about 1.71 × 0.8 / 0.9 = `r sprintf("%.2f", 1.71 * 0.8 / 0.9)`, with limits 1.07 × 0.8 / 0.9 = `r sprintf("%.2f", 1.07 * 0.8 / 0.9)` and 2.73 × 0.8 / 0.9 = `r sprintf("%.2f", 2.73 * 0.8 / 0.9)`. This is an approximation. Here the lower limit does pass 1, but this small shift should not change our reading from an effect to no effect. The estimated association is weaker, and the data remain compatible with no association and with a more than doubled rate.
+
+Note we are not implying that quantitative bias analysis provides the exact unbiased answer. Its results depend on the assumed values, and here it corrects for only one bias. It does plainly show that the size of the association, and how compatible the data are with no association, depend on quite reasonable assumptions about the detection of cancer. In this sense QBA calls into question the rather definitive conclusion advanced by the authors, "Patients who develop HF after MI have an increased risk of cancer" [@Hasin2016].
+
+::: {.callout-tip}
+## Key points
+- Always state which variable is misclassified, the exposure or the outcome, and in which groups the sensitivity and specificity apply.
+- Counting immortal time as treated time makes the event rate of the treated spuriously low, and can reverse the direction of an association.
+- Non-differential misclassification of a binary exposure, with errors independent of other errors, biases toward the null on average, but there are several exceptions, and it never guarantees that a given estimate is too small.
+- Differential misclassification can bias in either direction. If sensitivity and specificity can be estimated, the bias can be calculated.
+- `epi.2by2()` and `episensr` need opposite table layouts. The odds ratio does not reveal the mistake, but the risk ratio does.
+- A bias analysis shows how much an estimate moves under stated assumptions. Report the new estimate and its interval, not whether a threshold was crossed.
+:::
