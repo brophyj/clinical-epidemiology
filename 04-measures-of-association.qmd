@@ -77,7 +77,7 @@ More commonly we will have larger 2 × 2 datasets, or more generally n × m data
 
 ## Contingency tables
 
-Begin by reading in the `heart.csv` [dataset](https://github.com/brophyj/book_v1/blob/main/data/heart.csv). It has the 500 patients of the Worcester Heart Attack Study sample distributed with the textbook of Hosmer and colleagues [@Hosmer_08]. The outcome is `fstat`, the vital status (alive or dead) at the last follow-up, and `lenfol` is the length of follow-up in days from hospital admission. Details about the other variables can be obtained with `str()`. It is often of interest to begin by creating a contingency table of a categorical exposure and the outcome, here `gender` (men = 0, women = 1) versus `fstat`.
+Begin by reading in the `heart.csv` [dataset](data/heart.csv). It has the 500 patients of the Worcester Heart Attack Study sample distributed with the textbook of Hosmer and colleagues [@Hosmer_08]. The outcome is `fstat`, the vital status (alive or dead) at the last follow-up, and `lenfol` is the length of follow-up in days from hospital admission. Details about the other variables can be obtained with `str()`. It is often of interest to begin by creating a contingency table of a categorical exposure and the outcome, here `gender` (men = 0, women = 1) versus `fstat`.
 
 The chunk below reads the file, labels the genders, and counts the patients in each combination.
 
