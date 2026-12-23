@@ -70,7 +70,7 @@ This revision was made with the help of an AI model (Claude, from Anthropic), wh
 ## How to cite this book {.unnumbered}
 
 ::: {.callout-note appearance="simple"}
-Brophy JM. *(Mostly) Clinical Epidemiology with R*. Version 2026.1. Montreal: McGill University; 2026. Available from <https://brophyj.com/clinical-epidemiology/>. Source code: <https://github.com/brophyj/clinical-epidemiology>.
+Brophy JM. *(Mostly) Clinical Epidemiology with R*. Version 2026.1. Montreal: McGill University; 2026. doi:[10.5281/zenodo.25545586](https://doi.org/10.5281/zenodo.25545586). Available from <https://brophyj.com/clinical-epidemiology/>. Source code: <https://github.com/brophyj/clinical-epidemiology>.
 :::
 
 ## Licence {.unnumbered}

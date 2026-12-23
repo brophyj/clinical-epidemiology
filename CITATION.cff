@@ -7,6 +7,8 @@ authors:
     orcid: "https://orcid.org/0000-0001-8049-6875"
     affiliation: "McGill University, Departments of Medicine and of Epidemiology, Biostatistics and Occupational Health"
 version: "2026.1"
+doi: "10.5281/zenodo.25545586"
+date-released: "2026-12-22"
 url: "https://brophyj.com/clinical-epidemiology/"
 repository-code: "https://github.com/brophyj/clinical-epidemiology"
 license: CC-BY-NC-ND-4.0
@@ -25,6 +27,7 @@ preferred-citation:
       given-names: James M.
       orcid: "https://orcid.org/0000-0001-8049-6875"
   year: 2026
+  doi: "10.5281/zenodo.25545586"
   publisher:
     name: "McGill University"
   url: "https://brophyj.com/clinical-epidemiology/"

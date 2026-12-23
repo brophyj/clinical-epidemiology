@@ -1,5 +1,7 @@
 # (Mostly) Clinical Epidemiology with R
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25545586.svg)](https://doi.org/10.5281/zenodo.25545586)
+
 A Quarto book of ten chapters on the methods of clinical epidemiology, with all the R code shown and explained. It is the revised 2026 version of a bookdown book from 2021.
 
 **Read online:** <https://brophyj.com/clinical-epidemiology/>
